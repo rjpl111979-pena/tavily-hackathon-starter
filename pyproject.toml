@@ -16,6 +16,7 @@ dependencies = [
     "jupyterlab>=4.4",
     "ipykernel>=6.29",
     "mcp>=1.9",
+    "fastapi>=0.168.0",
 ]
 
 [tool.uv]

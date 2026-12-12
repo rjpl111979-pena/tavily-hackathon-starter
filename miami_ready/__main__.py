@@ -4,6 +4,7 @@
     uv run python -m miami_ready "¿Hay refugios abiertos en Hialeah?"
     uv run python -m miami_ready --airport      # live FAA status only, no keys needed
     uv run python -m miami_ready --alerts       # live NWS alerts only, no keys needed
+    uv run python -m miami_ready --demo --airport   # simulated MIA ground stop (for demos)
 """
 
 from __future__ import annotations
@@ -32,7 +33,14 @@ def main() -> None:
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--airport", action="store_true", help="Print live FAA status for MIA/FLL/PBI and exit.")
     parser.add_argument("--alerts", action="store_true", help="Print live NWS alerts for Miami-Dade and exit.")
+    parser.add_argument("--demo", action="store_true",
+                        help="Use a SIMULATED thunderstorm ground stop at MIA instead of the live FAA feed.")
     args = parser.parse_args()
+    if args.demo:
+        live.DEMO = True
+    if live.DEMO:
+        console.print(Panel("Airport status is SIMULATED (MIA ground stop). Weather alerts and searches are live.",
+                            title="Demo mode", border_style="yellow"))
 
     if args.airport or args.alerts:
         data = live.airport_status() if args.airport else live.weather_alerts()

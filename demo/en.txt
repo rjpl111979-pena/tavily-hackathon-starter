@@ -1,0 +1,39 @@
+Question: Is MIA delayed right now, and why?
+
+→ mia_airport_status {} ← 2 active FAA event(s).
+→ search_official {"query": "MIA Miami International Airport delays advisory", 
+"topic": "airport", "time_range": "day"} ← 5 result(s)
+→ weather_alerts {} ← 1 active alert(s).
+╭────────────────────── Miami Ready · claude-sonnet-5-5 ───────────────────────╮
+│ Yes. MIA has FAA-reported departure delays right now.                        │
+│                                                                              │
+│ What to do now                                                               │
+│                                                                              │
+│  • Check your airline's app or website for your flight's status.             │
+│  • Leave extra time for the airport, because the delays are getting longer.  │
+│                                                                              │
+│ Facts                                                                        │
+│                                                                              │
+│  • Delay: Departures are delayed 31 to 45 minutes, and the trend is          │
+│    increasing.                                                               │
+│  • Reason: The FAA lists it as "OTHER: SECURITY G20." The FAA gives no       │
+│    further detail. I couldn't find an airport, FAA or TSA advisory that      │
+│    explains it, so I can't say how long it will last.                        │
+│  • Source: FAA National Airspace System status, updated 18:57 GMT (1:57 PM   │
+│    EST): https://nasstatus.faa.gov/api/airport-status-information            │
+│  • Weather: There are no weather alerts that would affect flights. The only  │
+│    active alert for Miami-Dade is a rip current statement for beaches, and   │
+│    it runs until Dec 13 at 7 PM. Source:                                     │
+│    https://api.weather.gov/alerts/active?zone=FLC086                         │
+│  • Nearby airports: FLL is closed to transient aircraft, except with 48-hour │
+│    prior permission, until Dec 15. This affects private and general          │
+│    aviation, not airline flights. PBI has no reported events.                │
+│  • Other sources: FlightAware pages showed older, lower delay figures of 16  │
+│    to 30 minutes. They are not official and may be out of date. The FAA      │
+│    figure is the most current one I have.                                    │
+│                                                                              │
+│ For live flight-by-flight information, use the MIA flight board:             │
+│ http://webvids.miami-airport.com/webfids                                     │
+│                                                                              │
+│ If you are in danger, call 911.                                              │
+╰──────────────────────────── 3 tool calls · 11.2s ────────────────────────────╯

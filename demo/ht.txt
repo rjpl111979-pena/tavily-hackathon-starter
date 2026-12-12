@@ -1,0 +1,93 @@
+Question: Èske gen anyen ki fèmen nan Miami jodi a akòz G20 la, epi ki kote mwen
+ka jwenn èd?
+
+→ search_official {"query": "G20 closures Miami", "topic": "county", 
+"time_range": "day"} ← 2 result(s)
+→ search_official {"query": "G20 road closures bridge causeway traffic", 
+"topic": "roads", "time_range": "day"} ← 0 result(s)
+→ search_official {"query": "where to get help Miami-Dade 311", "topic": "help",
+"time_range": "week"} ← 5 result(s)
+→ read_page {"urls": 
+["https://www.miamidade.gov/global/news-item.page?Mduid_news=news179616027959938
+8&ref=fomoera.com", 
+"https://www.miamidade.gov/global/release.page?Mduid_release=rel1796913036565325
+", 
+"https://www.miamidade.gov/global/release.page?Mduid_release=rel1796922902520102
+"]} ← 3 result(s)
+→ mia_airport_status {} ← 2 active FAA event(s).
+→ search_official {"query": "MIA G20 temporary flight restriction TSA advisory",
+"topic": "airport", "time_range": "week"} ← 5 result(s)
+→ read_page {"urls": 
+["https://www.miamidade.gov/global/release.page?Mduid_release=rel179691303656532
+5"]} ← 1 result(s)
+╭────────────────────── Miami Ready · claude-sonnet-5-5 ───────────────────────╮
+│ Sa pou w fè kounye a: Si w ap deplase nan zòn Doral, Downtown Miami oswa     │
+│ Miami Beach, ba w plis tan pase nòmal. Tcheke FL511, Waze oswa Google Maps   │
+│ anvan w soti. Si w gen danje oswa ijans, rele 911. Pou lòt kesyon oswa èd,   │
+│ rele 311.                                                                    │
+│                                                                              │
+│ Sa ki afekte jodi a (Samdi 12 Desanm)                                        │
+│                                                                              │
+│ Sammit G20 la se 14-15 Desanm nan Trump National Doral. Pifò gwo fèmti yo    │
+│ pral fèt Lendi 14, men gen kèk bagay ki afekte depi kounye a.                │
+│                                                                              │
+│  • Wout bò Doral: Aksè limite, detou ak anbouteyaj sou NW 36th St / NW 41st  │
+│    St (ant NW 82nd Ave ak Florida's Turnpike) depi 10 Desanm.                │
+│  • Otobis ak twolèy:                                                         │
+│     • Metrobus ka anreta nan tout konte a, sitou nan Doral, Downtown ak      │
+│       Miami Beach.                                                           │
+│     • Twolèy Doral la pa ap woule 10-15 Desanm.                              │
+│     • Twolèy Miami Beach yo ap kontinye woule, men wout sou Collins Ave,     │
+│       41st St ak Alton Rd ka chanje.                                         │
+│     • Metrorail ak Metromover ap fonksyone nòmalman, ak ti reta posib.       │
+│     • Sous:                                                                  │
+│       https://www.miamidade.gov/global/news-item.page?Mduid_news=news1796160 │
+│       279599388&ref=fomoera.com                                              │
+│  • Ayewopò MIA:                                                              │
+│     • FAA rapòte reta depa 31 a 45 minit akòz "SECURITY G20", e reta a ap    │
+│       ogmante (mizajou 1:57 PM EST).                                         │
+│     • Ayewopò a di G20 pa dwe pèturbe vòl komèsyal yo, men bay plis tan pou  │
+│       rive. Metrorail Orange Line lan ka pi dousman tou.                     │
+│     • FLL fèmen pou avyon transitwa (sòf avèk apwobasyon alavans) jiska 15   │
+│       Desanm.                                                                │
+│     • Verifye vòl ou ak konpayi avyon w.                                     │
+│     • Sous: https://nasstatus.faa.gov/api/airport-status-information ak      │
+│       https://news.miami-airport.com/miami-dade-county-mayor-and-security-pa │
+│       rtners-discuss-mias-readiness-for-the-g20                              │
+│                                                                              │
+│ Sa k ap vini (planifye yo kounye a)                                          │
+│                                                                              │
+│  • Lendi 14 Desanm:                                                          │
+│     • Florida's Turnpike pral fèmen sou anviwon 4 èdtan nan chak direksyon,  │
+│       ant SR 836 ak Southern Blvd. Direksyon nò kòmanse alantou 3 PM,        │
+│       direksyon sid alantou 9 PM.                                            │
+│     • Sortie Palmetto Expressway (SR 826) pou NW 36th St fèmen 6 AM-10 PM,   │
+│       14 ak 15 Desanm.                                                       │
+│     • Rampe NW 36th St pou SR 826 pa ap bon pou piblik la apeprè 3 PM jiska  │
+│       minwi.                                                                 │
+│     • NW 36th/41st St ant NW 87th Ave ak Turnpike fèmen nèt 3:00-6:30 PM.    │
+│     • South Miami Ave nan Coconut Grove fèmen nèt 10 AM-3 PM.                │
+│     • Detay: https://floridasturnpike.com/g20/                               │
+│  • Otobis: Wout 95B (Doral) pa gen sèvis Lendi. Wout 36, 87 ak 12 ap         │
+│    detounen.                                                                 │
+│  • Fatra ak resiklaj: Ka gen reta 14 ak 15 Desanm. Sous:                     │
+│    https://www.miamidade.gov/global/release.page?Mduid_release=rel1796913036 │
+│    565325                                                                    │
+│  • Ofisyèl yo rekòmande pou travay a distans 14 ak 15 Desanm si sa posib.    │
+│                                                                              │
+│ Kote pou jwenn èd                                                            │
+│                                                                              │
+│  • 311 (Miami-Dade): èd pou planifye vwayaj ak enfòmasyon sou sèvis kounty   │
+│    a.                                                                        │
+│  • 711 (Florida Relay) pou moun ki soud oswa ki difisil pou tande.           │
+│  • App GO Miami-Dade Transit, ak @GoMiamiDade ak @IRideMDT sou X pou ajou an │
+│    tan reyèl.                                                                │
+│  • Moun ki itilize STS (transpò espesyal): rezève bonè epi bay plis tan.     │
+│  • Paj G20 vil yo: Doral                                                     │
+│    https://www.cityofdoral.com/Elected-officials/Christi-Fraga/G20 ak Miami  │
+│    Beach https://www.miamibeachfl.gov/G20/                                   │
+│                                                                              │
+│ Limit: Mwen pa t jwenn yon lis konplè fèmti pou jodi a menm. Plan sekirite   │
+│ yo ka chanje san anpil avètisman. Mwen pa t chèche èd FEMA oswa abri, paske  │
+│ sa pa gen rapò ak G20 la. Si w bezwen yo, di m.                              │
+╰──────────────────────────── 7 tool calls · 40.8s ────────────────────────────╯

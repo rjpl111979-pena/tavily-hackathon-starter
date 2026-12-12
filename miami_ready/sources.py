@@ -13,7 +13,7 @@ TOPICS: dict[str, dict] = {
     },
     "county": {
         "label": "Miami-Dade and city emergency orders, evacuation zones, closures",
-        "domains": ["miamidade.gov", "miami.gov", "miamibeachfl.gov", "floridadisaster.org"],
+        "domains": ["miamidade.gov", "miami.gov", "miamibeachfl.gov", "cityofdoral.com", "floridadisaster.org"],
     },
     "shelters": {
         "label": "Open shelters, cooling centers, sandbag and food distribution sites",
@@ -25,7 +25,7 @@ TOPICS: dict[str, dict] = {
     },
     "roads": {
         "label": "Road, bridge and causeway closures, traffic incidents",
-        "domains": ["fdot.gov", "fl511.com", "miamidade.gov"],
+        "domains": ["floridasturnpike.com", "fdot.gov", "fl511.com", "miamidade.gov"],
     },
     "airport": {
         "label": "Miami International Airport (MIA): flights, terminals, ground stops, TSA",

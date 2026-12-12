@@ -1,0 +1,73 @@
+Question: ¿Hay refugios abiertos en Hialeah y hay cierres de vías por el G20?
+
+→ search_official {"query": "refugios abiertos Hialeah", "topic": "shelters", 
+"time_range": "day"} ← 0 result(s)
+→ search_official {"query": "G20 road closures Miami", "topic": "roads", 
+"time_range": "day"} ← 0 result(s)
+→ weather_alerts {} ← 1 active alert(s).
+→ search_official {"query": "Miami-Dade shelters open Hialeah", "topic": 
+"county", "time_range": "week"} ← 5 result(s)
+→ search_official {"query": "road closures Miami today", "topic": "roads", 
+"time_range": "week"} ← 5 result(s)
+→ read_page {"urls": 
+["https://www.miamidade.gov/global/release.page?Mduid_release=rel179691340132224
+8"]} ← 1 result(s)
+╭────────────────────── Miami Ready · claude-sonnet-5-5 ───────────────────────╮
+│ Qué hacer ahora: si está en peligro, llame al 911. Si va a manejar entre el  │
+│ 10 y el 16 de diciembre, revise miamidade.gov/g20 y FL511 antes de salir.    │
+│ Para dudas de tránsito, llame al 311.                                        │
+│                                                                              │
+│ Refugios en Hialeah                                                          │
+│                                                                              │
+│  • No encontré ningún refugio abierto en Hialeah. Mi búsqueda no devolvió    │
+│    ninguna lista de refugios ni orden de emergencia del condado.             │
+│  • Tampoco hay alertas de tormenta, inundación ni calor para Miami-Dade. La  │
+│    única alerta activa del Servicio Meteorológico Nacional (NWS) es una      │
+│    declaración de corrientes de resaca. Rige hasta el 13 de diciembre a las  │
+│    7:00 p.m. En la playa, nade cerca de un salvavidas. Si lo atrapa una      │
+│    corriente, no nade contra ella. Flote y avance en paralelo a la costa.    │
+│    Fuente:                                                                   │
+│    https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.7c39499d12979e8ed96 │
+│    71925ce11e2193c86130c.001.1                                               │
+│  • No pude confirmar la situación de refugios con una fuente oficial. Si     │
+│    necesita refugio, llame al 311.                                           │
+│                                                                              │
+│ Cierres de vías por el G20                                                   │
+│                                                                              │
+│ Sí. El condado avisa de cierres temporales, desvíos y demoras del 10 al 16   │
+│ de diciembre. La cumbre es el 14 y 15 de diciembre en Trump National Doral   │
+│ Miami. Los peores días serán el lunes 14 y el martes 15.                     │
+│                                                                              │
+│  • Zonas más afectadas: Doral, Coconut Grove, el centro de Miami y los       │
+│    alrededores del Aeropuerto Internacional de Miami (MIA). Habrá demoras en │
+│    todo el condado.                                                          │
+│  • Florida's Turnpike, entre la SR 836 (Dolphin Expressway) y la salida 97:  │
+│     • Sentido norte: aproximadamente de 3 a 7 p.m. del lunes 14.             │
+│     • Sentido sur: aproximadamente de 9 p.m. del lunes a 1 a.m. del martes   │
+│       15.                                                                    │
+│  • Transporte público:                                                       │
+│     • Algunas rutas de Metrobus en Doral tienen desvíos hasta el 16 de       │
+│       diciembre.                                                             │
+│     • El Doral Trolley está suspendido del 10 al 15 de diciembre.            │
+│     • Metrorail y Metromover funcionarán con horario normal, aunque puede    │
+│       haber retenciones breves.                                              │
+│     • El servicio STS sigue operando. Reserve con anticipación.              │
+│  • Aeropuerto: si va a volar, salga con tiempo extra hacia MIA. El condado   │
+│    no espera interrupciones en los vuelos comerciales por la cumbre.         │
+│  • Recomendación del condado: limite los viajes que no sean necesarios y     │
+│    trabaje desde casa si puede.                                              │
+│  • Recolección de basura: puede haber demoras el 14 y el 15 de diciembre.    │
+│                                                                              │
+│ El aviso es del 10 de diciembre. El condado dice que los cierres pueden      │
+│ cambiar con poca anticipación por razones de seguridad. No encontré una      │
+│ lista de calles cerradas específicas de Hialeah.                             │
+│                                                                              │
+│ Fuentes:                                                                     │
+│                                                                              │
+│  • https://www.miamidade.gov/global/release.page?Mduid_release=rel1796913401 │
+│    322248                                                                    │
+│  • https://www.miamidade.gov/global/release.page?Mduid_release=rel1796849706 │
+│    252427                                                                    │
+│  • https://www.miamidade.gov/global/release.page?Mduid_release=rel1796913036 │
+│    565325                                                                    │
+╰──────────────────────────── 6 tool calls · 24.2s ────────────────────────────╯

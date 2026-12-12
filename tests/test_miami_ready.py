@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from miami_ready import agent, live
+from miami_ready import agent, demo, live
 
 FAA_XML = b"""<AIRPORT_STATUS_INFORMATION><Update_Time>Sat Dec 12 18:39:40 2026 GMT</Update_Time>
 <Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT>EWR</ARPT>
@@ -34,6 +34,22 @@ class FaaTests(unittest.TestCase):
         status = live.parse_faa(FAA_XML, ["PBI"])
         self.assertEqual(status["events"], [])
         self.assertIn("No FAA delays", status["summary"])
+
+
+class DemoTests(unittest.TestCase):
+    def test_demo_ground_stop_at_mia(self):
+        with mock.patch.object(live, "DEMO", True), mock.patch.object(live, "_get") as get:
+            status = live.airport_status()
+        get.assert_not_called()  # demo mode never touches the network
+        self.assertTrue(status["simulated"])
+        self.assertTrue(status["summary"].startswith("SIMULATED"))
+        stop = status["events"][0]
+        self.assertEqual((stop["type"], stop["ARPT"], stop["Reason"]), ("Ground Stops", "MIA", "thunderstorms"))
+        self.assertEqual({e["ARPT"] for e in status["events"]}, {"MIA", "FLL", "PBI"})
+
+    def test_live_mode_is_not_simulated(self):
+        with mock.patch.object(live, "DEMO", False), mock.patch.object(live, "_get", return_value=FAA_XML):
+            self.assertNotIn("simulated", live.airport_status())
 
 
 class NwsTests(unittest.TestCase):

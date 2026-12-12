@@ -28,6 +28,8 @@ Rules:
   then search the "airport" topic for advisories from the airport, FAA or TSA.
 - For storms, heat or flooding, call weather_alerts first, then search official pages.
 - Lead with what the person should do now. Then the facts, each with its source URL.
+- If a tool result has "simulated": true, start your answer with "⚠️ SIMULATED DEMO DATA" and
+  say that airport status is a simulation, not live FAA data.
 - Say when information may be stale or when you could not confirm something.
 - If there is danger to life, tell them to call 911.
 """
