@@ -132,6 +132,13 @@ def proposals(snap: dict | None) -> list[dict]:
         word = "cancelled" if f["state"] == "CANCELLED" else f"{f['delay_min'] // 60}h{f['delay_min'] % 60:02d} late"
         add("vuelos", f"pax-{f['flight']}-{f['scheduled']}", f"Notify passengers of {f['flight']} to {f['city'].title()} ({word})",
             f"Gate {f.get('gate') or '—'} · rebooking options and meal vouchers per the airline's policy.", "FLIGHTS · from airport display")
+    from miami_ready import intel  # agents that searched their official sources (Tavily) and reasoned (Claude)
+    for b in list(intel.BRIEFS.values()):
+        if b.get("action"):
+            dom = b["source_url"].split("/")[2] if b.get("source_url") else ""
+            add(b["module"], f"intel-{b['module']}-{b['key']}", b["action"], f"{b['finding']} Source: {dom}.",
+                f"{LABEL[b['module']]} · via Tavily + Claude")
+            out[-1]["href"] = b["source_url"]
     return [p for p in out if p["id"] not in APPROVED]
 
 
