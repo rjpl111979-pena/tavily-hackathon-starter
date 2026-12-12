@@ -32,6 +32,11 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; }
 .barra { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 28px; background: rgba(5, 7, 13, 0.86); backdrop-filter: blur(12px); border-bottom: 1px solid var(--borde); }
 .marca { display: flex; align-items: center; gap: 16px; }
 .sub { color: var(--texto-2); font-size: 14px; }
+.vistas { display: flex; align-items: center; gap: 8px; }
+.vistas a, .tormenta { font: 500 12px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--texto-2); text-decoration: none; border: 1px solid var(--borde); border-radius: 999px; padding: 8px 14px; background: transparent; cursor: pointer; }
+.vistas a:hover, .tormenta:hover { color: var(--texto); border-color: rgba(238, 241, 248, 0.25); }
+.tormenta[aria-pressed="true"] { color: #1a1000; background: var(--warn); border-color: var(--warn); }
+.vistas a:focus-visible, .tormenta:focus-visible { outline: 2px solid var(--ia); outline-offset: 3px; }
 .estado-red { display: flex; align-items: center; gap: 10px; font: 12px var(--mono); color: var(--texto-2); }
 .led { width: 8px; height: 8px; border-radius: 50%; background: var(--texto-3); }
 .led.on { background: var(--ok); animation: late 2s infinite; }
@@ -156,6 +161,7 @@ button.flap[disabled] { opacity: 0.6; cursor: progress; }
 @media (max-width: 960px) {
   .barra { padding: 12px 16px; flex-wrap: wrap; }
   .sub { display: none; }
+  .vistas { order: 3; width: 100%; flex-wrap: wrap; }
   main { padding: 16px; }
   .fila-1, .fila-3, .cifras { grid-template-columns: 1fr; }
   .flap-lg .t { width: 24px; height: 36px; font-size: 19px; }

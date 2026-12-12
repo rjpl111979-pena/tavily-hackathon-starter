@@ -1,0 +1,26 @@
+{
+  "name": "miami-ready-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Miami Ready 3D: MIA airport simulation and crisis office. Scene and office adapted from the team's SkyAI platform.",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3710",
+    "build": "next build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "~0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "~0.170.0",
+    "typescript": "^5.6.0"
+  }
+}

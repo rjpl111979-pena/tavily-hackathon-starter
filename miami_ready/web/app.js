@@ -164,6 +164,18 @@
   }
   sondear(); setInterval(sondear, 15000);
 
+  // ── storm button (simulated thunderstorm over MIA) ──
+  var bt = $('#tormenta');
+  function pintarTormenta(on) { bt.setAttribute('aria-pressed', on ? 'true' : 'false'); bt.textContent = on ? 'End storm' : 'Simulate storm'; }
+  fetch('/api/storm', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { pintarTormenta(d.on); }).catch(function () {});
+  bt.addEventListener('click', function () {
+    var on = bt.getAttribute('aria-pressed') !== 'true';
+    bt.disabled = true;
+    fetch('/api/storm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on }) })
+      .then(function (r) { return r.json(); }).then(function (d) { pintarTormenta(d.on); setTimeout(sondear, 2500); })
+      .catch(function () {}).then(function () { bt.disabled = false; });
+  });
+
   // ── board controls ──
   document.querySelectorAll('.pild').forEach(function (b) {
     b.addEventListener('click', function () {

@@ -1,0 +1,26 @@
+/* Dark theme variables used by the scene and office (subset of SkyAI's dashboard globals). */
+:root {
+  --bg: #07090d; --panel: #0e131b; --line: #1d2633; --text: #e6edf3; --muted: #8b97a6;
+  --amber: #ffb000; --ok: #3ddc84; --warn: #ffb000; --bad: #ff4d4f; --cell: #151b24; --inset: #0a0e14; --sel: #1a2230;
+  --txt: #e6edf3; --txt-2: #c4ccda; --border: #1d2633; --border-strong: #2a3646; --surface: #0e131b; --surface-2: #0a0e14;
+  --warn-bg: rgba(255, 176, 0, .12); --bad-bg: rgba(255, 77, 79, .12);
+  --sans: "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --serif: "Instrument Serif", Georgia, serif;
+  --r: 18px; --r-sm: 12px; --ease: cubic-bezier(.23, 1, .32, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+a { color: inherit; }
+.mr-nav { position: sticky; top: 0; z-index: 50; display: flex; gap: 22px; align-items: center; padding: 12px 22px; background: rgba(7, 9, 13, .9); border-bottom: 1px solid var(--line); font: 500 12px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.mr-nav a { text-decoration: none; color: var(--muted); }
+.mr-nav a:hover { color: var(--text); }
+.mr-nav .mr-brand { color: #f1d99c; }
+.mr-main { padding: 18px 22px; }
+.mr-home { display: grid; gap: 14px; padding: 40px; font: 300 26px var(--sans); }
+.synthetic { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 5px 12px; border-radius: 999px; font: 650 11.5px var(--sans); letter-spacing: .06em; color: #ffd08a; background: var(--warn-bg); border: 1px solid rgba(255, 176, 0, .35); }
+.synthetic::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+.synthetic.bad { color: #ff8a8a; background: var(--bad-bg); border-color: rgba(255, 77, 79, .4); }
+.synthetic.bad::before { background: var(--bad); }
+.static { animation: none; }

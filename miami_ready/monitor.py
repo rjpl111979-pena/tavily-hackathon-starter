@@ -24,7 +24,7 @@ from collections import deque
 from pathlib import Path
 
 from miami_ready import flights as fids
-from miami_ready import live
+from miami_ready import live, storm
 from miami_ready.sources import AIRPORTS, TOPICS
 
 KMIA_URL = "https://api.weather.gov/stations/KMIA/observations/latest"
@@ -96,6 +96,7 @@ def mia_weather() -> dict:
         "temp_f": round(temp_c * 9 / 5 + 32) if temp_c is not None else None,
         "heat_index_f": round(heat_c * 9 / 5 + 32) if heat_c is not None else None,
         "wind_mph": round(wind / 1.609) if wind is not None else None,
+        "wind_dir_deg": val("windDirection"),
         "gust_mph": round(gust / 1.609) if gust is not None else None,
         "humidity": round(val("relativeHumidity")) if val("relativeHumidity") is not None else None,
         "source": KMIA_URL,
@@ -134,7 +135,7 @@ def snapshot() -> dict:
         snap["weather"] = mia_weather()
     except Exception as exc:
         snap["errors"]["weather"] = f"{type(exc).__name__}: {exc}"
-    return snap
+    return storm.apply(snap)
 
 
 # ---------- diff ----------

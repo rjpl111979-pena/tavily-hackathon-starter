@@ -4,6 +4,9 @@
 
     GET  /                       → dashboard (miami_ready/web/)
     GET  /api/state?since=N      → monitor snapshot (airports, flights, alerts, weather) + new events
+    GET  /sim/aeropuerto/        → 3D MIA simulation (sim/, adapted from SkyAI) · /sim/oficina/ → crisis office
+    GET  /api/scene/mia · /api/scene/events · /api/oficina/state · POST /api/oficina/inbox/confirm
+    GET|POST /api/storm {"on": true}  → simulated thunderstorm over MIA (marked simulated everywhere)
     GET  /api                    → service status
     GET  /health                 → {"ok": true}
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
@@ -20,17 +23,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dotenv import find_dotenv, load_dotenv
 
-from miami_ready import live
+from miami_ready import crisis, live, storm
 from miami_ready.monitor import Monitor, tavily_if_configured
 
 WEB = Path(__file__).resolve().parent / "web"
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript",
+SIM = Path(__file__).resolve().parent.parent / "sim" / "out"  # `npm run build` in sim/
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript", ".json": "application/json",
+         ".glb": "model/gltf-binary", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2",
          ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon"}
 MONITOR: Monitor | None = None  # started by main(); tests leave it off
 
@@ -80,9 +86,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):  # CORS preflight
         self._send(204, {})
 
-    def _file(self, rel: str) -> None:
-        path = (WEB / rel).resolve()
-        if WEB not in path.parents or not path.is_file():
+    def _file(self, rel: str, root: Path = WEB) -> None:
+        path = (root / rel).resolve()
+        if path.is_dir():
+            path = path / "index.html"
+        if root.resolve() not in path.parents or not path.is_file():
             return self._send(404, {"ok": False, "texto": "Not found."})
         data = path.read_bytes()
         self.send_response(200)
@@ -99,6 +107,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file("index.html")
             if url.path.startswith("/web/"):
                 return self._file(url.path[len("/web/"):])
+            if url.path.startswith("/sim/") or url.path == "/sim":
+                if not SIM.exists():
+                    return self._send(503, {"ok": False, "texto": "3D app not built: run `npm install && npm run build` in sim/."})
+                return self._file(url.path[len("/sim/"):] or "index.html", SIM)
+            if url.path.startswith("/escena/"):
+                return self._file(url.path[1:], SIM)
+            snap = MONITOR.state()["snapshot"] if MONITOR else None
+            if url.path == "/api/scene/mia":
+                return self._send(200, crisis.scene(snap))
+            if url.path == "/api/scene/events":
+                limit = int((parse_qs(url.query).get("limit") or ["15"])[0] or 15)
+                return self._send(200, crisis.bus_events(limit))
+            if url.path == "/api/oficina/state":
+                return self._send(200, crisis.office(snap))
+            if url.path == "/api/storm":
+                return self._send(200, {"ok": True, **storm.status()})
             if url.path == "/api/state":
                 if MONITOR is None:
                     return self._send(503, {"ok": False, "texto": "Monitor is not running."})
@@ -124,7 +148,25 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send(502, {"ok": False, "texto": f"Source unavailable: {type(exc).__name__}"})
 
+    def _json_body(self) -> dict:
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+
     def do_POST(self):
+        if self.path == "/api/storm":
+            on = bool(self._json_body().get("on"))
+            st = storm.start() if on else storm.stop()
+            crisis.publish("faa", "faa.storm", {"title": ("SIMULATED thunderstorm over MIA: ground stop until " + st["to"])
+                                                if on else "Simulated storm ended: back to live data"})
+            if MONITOR:
+                threading.Thread(target=MONITOR.tick, args=(None,), daemon=True).start()
+            return self._send(200, {"ok": True, **st})
+        if self.path == "/api/oficina/inbox/confirm":
+            body = self._json_body()
+            try:
+                snap = MONITOR.state()["snapshot"] if MONITOR else None
+                return self._send(200, crisis.confirm(str(body.get("module")), str(body.get("id")), snap))
+            except KeyError as exc:
+                return self._send(409, {"ok": False, "detail": str(exc.args[0])})
         if self.path != "/ask":
             return self._send(404, {"ok": False, "texto": "Not found."})
         try:
@@ -160,6 +202,7 @@ def main() -> None:
     global MONITOR
     MONITOR = Monitor(interval=args.interval)
     MONITOR.on_event.append(lambda e: print(f"[monitor] {e['source']} {e['status']}: {e['text']}"))
+    MONITOR.on_event.append(crisis.on_monitor_event)
     MONITOR.start(tavily_if_configured())
     print(f"Miami Ready on http://{args.host}:{args.port}  (dashboard / · GET /api/state, /airport, /alerts · POST /ask)")
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
