@@ -1,5 +1,5 @@
 "use client";
-// /oficina — la sala del OCC con sus trece agentes (doce módulos y Jarvis) y una sola bandeja de aprobaciones. Datos: GET /oficina/state cada
+// /oficina — la sala del OCC con sus catorce agentes (trece módulos y Jarvis) y una sola bandeja de aprobaciones. Datos: GET /oficina/state cada
 // 3 s (base/api/oficina.py). Confirmar aquí es el paso 2 de una propuesta hecha en el panel del módulo o por voz.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -182,7 +182,9 @@ export default function OficinaClient() {
               </div>
             )}
             {selInbox.length > 0 && <ul className="ofi-list">{selInbox.map((i) => <Pending key={`${i.module}:${i.id}`} item={i} busy={busy === `${i.module}:${i.id}`} onConfirm={confirm} />)}</ul>}
-            <Link className="ofi-open" href={sel.href}>Abrir {sel.module === "occ" ? "la voz de Jarvis" : "su panel"} →</Link>
+            {sel.module === "voz"
+              ? <a className="ofi-open" href={sel.href}>Open the voice desk →</a>
+              : <Link className="ofi-open" href={sel.href}>Abrir {sel.module === "occ" ? "la voz de Jarvis" : "su panel"} →</Link>}
           </aside>
         )}
       </div>

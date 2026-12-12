@@ -1,5 +1,5 @@
 "use client";
-// Sala del OCC por dentro: doce puestos (uno por módulo) mirando al videowall y el Jefe de OCC al fondo. Cada agente
+// Sala del OCC por dentro: trece puestos (uno por módulo) mirando al videowall y el Jefe de OCC al fondo. Cada agente
 // refleja el estado real de su módulo (GET /oficina/state): monitores encendidos si acaba de publicar un evento y, si
 // tiene una propuesta esperando a una persona, se levanta y camina a la mesa del Jefe hasta que alguien decide.
 // Personajes, consola, silla y plantas son los mismos de /aeropuerto (components/escena/Occ.tsx).
@@ -386,7 +386,7 @@ function Room() {
 // ---------- cámara: vistas fijas y enfoque al agente elegido; después el usuario orbita libre ----------
 type Ctl = { target: THREE.Vector3; update: () => void };
 const VIEWS: Record<View, { pos: [number, number, number]; target: [number, number, number] }> = {
-  sala: { pos: [0, 18.2, 25.8], target: [0, 0.8, 1.4] }, // con doce puestos (de -11 a 11 m) entran los de las puntas
+  sala: { pos: [0, 19.6, 27.8], target: [0, 0.8, 1.4] }, // con trece puestos (de -11 a 13 m) entran los de las puntas
   muro: { pos: [0, 4.6, 7.5], target: [0, 2.6, ROOM.z0] },
   jefe: { pos: [0, 5.8, -3.2], target: [0, 1.3, 8] },
 };

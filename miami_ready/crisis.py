@@ -1,6 +1,6 @@
 """Crisis office and 3D scene data for Miami Ready (adapted from the team's SkyAI OCC).
 
-Twelve agents and a chief (Jarvis) watch the monitor's snapshot. When something needs action they
+Thirteen agents and a chief (Jarvis) watch the monitor's snapshot. When something needs action they
 PROPOSE it (a passenger notice, a WhatsApp alert to residents, a ramp safety call...) and a person approves
 it in the office inbox; nothing goes out on its own. Approving records the action on the event bus, which
 the 3D scene and the office show. Sending to real channels (WhatsApp, the airport website) is not wired:
@@ -41,7 +41,10 @@ AGENTS = [
     ("carga", "CARGO", "Cargo ramp", "Perishable and time-critical cargo held by the stop"),
     ("web", "NOTICES", "Passenger notices", "Drafts the notice shown on the airport screens; you approve it"),
     ("pasajeros", "PASSENGERS", "Arrivals and info desk", "What passengers should do: rebooking, ground transport, hotels"),
+    ("voz", "VOICE · CUSTOMER DESK", "Answers travelers and residents by voice, in Spanish and English (ElevenLabs)",
+     "Live calls on the /voz page: airport, flights, weather, shelters, outages"),
 ]
+HREF = {"voz": "/voz"}  # agents with their own page; the rest open the dashboard
 LABEL = {m: label for m, label, _, _ in AGENTS}
 
 _lock = threading.Lock()
@@ -163,7 +166,7 @@ def office(snap: dict | None) -> dict:
         mine = [e for e in evs if e["module"] == module][-5:][::-1]
         pending = sum(1 for i in inbox if i["module"] == module) if module != "occ" else len(inbox)
         working = bool(mine) and now - mine[0]["t"] < 90
-        agent = {"module": module, "label": label, "role": role, "watches": watches, "href": "/",
+        agent = {"module": module, "label": label, "role": role, "watches": watches, "href": HREF.get(module, "/"),
                  "status": "aprobacion" if pending else ("trabajando" if working else "vigilando"), "pending": pending,
                  "events": [_ofi_event(e) for e in mine], "last_event_age_s": round(now - mine[0]["t"]) if mine else None,
                  "loaded": True, "error": None}

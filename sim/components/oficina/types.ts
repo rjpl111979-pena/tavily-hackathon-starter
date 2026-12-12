@@ -41,6 +41,8 @@ export const SEATS: Seat[] = [
   { module: "ayudas", color: "#818cf8", human: "man", ...B(3) },
   { module: "pasajeros", color: "#f472b6", human: "woman_casual", ...B(7) },
   { module: "web", color: "#e2e8f0", human: "man_suit", ...B(11) },
+  // VOZ: atención al cliente por voz (página /voz). Cierra la fila A junto a WEB: los dos hablan con el pasajero.
+  { module: "voz", color: "#d9b86a", human: "woman", ...A(13) },
 ];
 export const JEFE_COLOR = "#ffd166";
 export const colorOf = (module: string) => (module === "occ" ? JEFE_COLOR : SEATS.find((s) => s.module === module)?.color ?? "#9aa7b5");

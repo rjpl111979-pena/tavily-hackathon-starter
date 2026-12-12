@@ -12,6 +12,14 @@
     preguntar_miami_ready: "Fuentes oficiales (Claude + Tavily)",
   };
 
+  // Tell the crisis office (VOICE desk) what is happening on this call. Best effort, never blocks the call.
+  function avisarOficina(tipo, texto = "") {
+    const body = JSON.stringify({ tipo, texto: String(texto).slice(0, 140) });
+    if (!navigator.sendBeacon?.("/api/voz/evento", new Blob([body], { type: "application/json" }))) {
+      fetch("/api/voz/evento", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+    }
+  }
+
   async function pedir(url, opciones) {
     const r = await fetch(url, opciones);
     const data = await r.json().catch(() => ({}));
@@ -23,6 +31,7 @@
   function herramienta(nombre, fn) {
     return async (params = {}) => {
       const li = agregar(herr, "herr-item cargando", `${NOMBRES[nombre]}…`);
+      avisarOficina("herramienta", NOMBRES[nombre]);
       try {
         const resultado = await fn(params);
         li.className = "herr-item ok";
@@ -105,7 +114,10 @@
         onError: (mensaje) => { console.error(mensaje); ponerEstado("Hubo un problema con la conexión.", "error"); },
         onModeChange: ({ mode }) => ponerEstado(mode === "speaking" ? "El agente está hablando…" : "Te escucho…",
                                                 mode === "speaking" ? "hablando" : "escuchando"),
-        onMessage: ({ message, role }) => agregar(chat, role === "user" ? "yo" : "agente", message),
+        onMessage: ({ message, role }) => {
+          agregar(chat, role === "user" ? "yo" : "agente", message);
+          if (role === "user") avisarOficina("pregunta", message);
+        },
       });
     } catch (err) {
       console.error(err);
@@ -118,6 +130,7 @@
   }
 
   function terminar(texto) {
+    if (conversacion) avisarOficina("fin");
     conversacion = null;
     botonTexto.textContent = "Hablar";
     boton.setAttribute("aria-pressed", "false");

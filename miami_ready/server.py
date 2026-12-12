@@ -11,6 +11,8 @@
     GET  /health                 → {"ok": true}
     GET  /voz                    → voice customer-service page (ElevenLabs agent, see voice.py)
     GET  /api/voz/token          → short-lived ElevenLabs conversation token for that page
+    POST /api/voz/evento {"tipo": "pregunta|herramienta|fin", "texto": "..."}
+                                 → shows the call on the VOICE desk of the crisis office
     GET  /api/voz/vuelos?tipo=salidas|llegadas|ambos&numero_vuelo=AA1028&solo_problemas=1
                                  → MIA flights trimmed for the voice agent
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
@@ -72,6 +74,18 @@ def voice_airport_text(status: dict) -> str:
             parts.append(f"a {kind}" + (f" because of {reason}" if reason else "")
                          + (f" until {e['End_Time']}" if e.get("End_Time") else ""))
     return prefix + "According to the FAA, Miami International has " + "; ".join(parts) + "."
+
+
+VOZ_EVENTOS = {"pregunta": "Caller asks", "herramienta": "Checking", "fin": "Call ended"}
+
+
+def voz_evento(body: dict) -> dict | None:
+    """Voice page activity → crisis office bus, so the VOICE desk shows live calls. Free text is cut short."""
+    tipo = str(body.get("tipo") or "")
+    if tipo not in VOZ_EVENTOS:
+        return None
+    texto = " ".join(str(body.get("texto") or "").split())[:140]
+    return crisis.publish("voz", f"voz.{tipo}", {"title": f"{VOZ_EVENTOS[tipo]}: {texto}" if texto else VOZ_EVENTOS[tipo]})
 
 
 FLIGHT_FIELDS = ("flight", "airline", "city", "scheduled", "status", "state", "delay_min", "terminal", "gate")
@@ -169,7 +183,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file("voz.html")
             if url.path == "/api/voz/token":
                 try:
-                    return self._send(200, {"ok": True, "token": voice.conversation_token()})
+                    token = voice.conversation_token()
+                    crisis.publish("voz", "voz.llamada", {"title": "New customer call on the voice desk"})
+                    return self._send(200, {"ok": True, "token": token})
                 except voice.ElevenLabsError as exc:
                     print(f"[voz] {exc}")
                     return self._send(503, {"ok": False, "texto": "The voice agent is not configured yet."})
@@ -199,6 +215,12 @@ class Handler(BaseHTTPRequestHandler):
             if MONITOR:
                 threading.Thread(target=MONITOR.tick, args=(None,), daemon=True).start()
             return self._send(200, {"ok": True, **st})
+        if self.path == "/api/voz/evento":
+            try:
+                ok = voz_evento(self._json_body())
+            except (json.JSONDecodeError, ValueError):
+                ok = None
+            return self._send(200 if ok else 400, {"ok": bool(ok)})
         if self.path == "/api/oficina/inbox/confirm":
             body = self._json_body()
             try:

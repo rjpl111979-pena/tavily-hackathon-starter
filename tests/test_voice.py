@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from miami_ready import monitor, server, voice
+from miami_ready import crisis, monitor, server, voice
 
 FLIGHTS = {
     k: {"summary": {"window_hours": 3, "scheduled": 2, "delayed": 1, "cancelled": 0, "on_time": 1, "worst": []},
@@ -90,6 +90,28 @@ class HttpTests(unittest.TestCase):
         with mock.patch.object(voice, "conversation_token", return_value="tok"):
             with urllib.request.urlopen(self.base + "/api/voz/token") as r:
                 self.assertEqual(json.loads(r.read())["token"], "tok")
+
+    def _post(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    def test_call_activity_reaches_the_office_voice_desk(self):
+        self.assertEqual(self._post("/api/voz/evento", {"tipo": "pregunta", "texto": "¿Mi vuelo AA 1028 sale a tiempo?" * 20}), 200)
+        ev = crisis.bus_events(1)[0]
+        self.assertEqual(ev["module"], "voz")
+        self.assertTrue(ev["payload"]["title"].startswith("Caller asks: ¿Mi vuelo AA 1028"))
+        self.assertLessEqual(len(ev["payload"]["title"]), 160)
+        desk = next(a for a in crisis.office(None)["agents"] if a["module"] == "voz")
+        self.assertEqual(desk["status"], "trabajando")
+        self.assertEqual(desk["href"], "/voz")
+
+    def test_unknown_call_event_is_rejected(self):
+        self.assertEqual(self._post("/api/voz/evento", {"tipo": "hack", "texto": "x"}), 400)
 
     def test_flights_endpoint(self):
         with mock.patch.object(monitor, "_flights_cached", return_value=FLIGHTS):
