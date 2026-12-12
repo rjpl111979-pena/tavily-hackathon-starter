@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-12T18:58:22.570Z",
+        "reason": "team's aviation-ui-kit prescribes Geist/Geist Mono with Unbounded + Instrument Serif"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-12T18:58:22.605Z",
+        "reason": "team's aviation-ui-kit prescribes Geist Mono for split-flap tiles and data"
+      }
+    ]
+  }
+}
