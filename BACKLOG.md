@@ -15,12 +15,13 @@
 |---|---|---|---|
 | E0 · Setup y llaves | 4 | 5 | 🟡 |
 | E1 · Núcleo del agente | 7 | 9 | 🟡 |
-| E2 · Fuentes oficiales | 4 | 8 | 🟡 |
-| E3 · Monitor y alertas | 0 | 6 | ⚪ |
-| E4 · Interfaz web y mapa | 0 | 6 | ⚪ |
+| E2 · Fuentes oficiales | 5 | 8 | 🟡 |
+| E3 · Monitor y alertas | 2 | 6 | 🟡 |
+| E4 · Interfaz web y mapa | 5 | 6 | 🟡 |
 | E5 · Canales (WhatsApp / voz) | 0 | 4 | ⚪ |
-| E6 · Calidad y pruebas | 2 | 6 | 🟡 |
+| E6 · Calidad y pruebas | 3 | 6 | 🟡 |
 | E7 · Pitch y entrega | 0 | 7 | ⚪ |
+| E8 · Extras del equipo | 5 | 5 | 🟢 |
 
 ---
 
@@ -55,7 +56,7 @@
 | F-01 | Mapa de temas → dominios (`sources.py`) | P0 | [x] | storms, county, shelters, outages, roads, airport, help |
 | F-02 | Feed FAA NAS status para MIA/FLL/PBI | P0 | [x] | |
 | F-03 | Feed NWS alertas zona FLC086 (Miami-Dade) | P0 | [x] | |
-| F-04 | Validar que cada dominio devuelve resultados útiles en Tavily | P0 | [ ] | `roads` devolvió 0 resultados; el agente halló `floridasturnpike.com/g20` por otro lado → agregarlo a `roads` |
+| F-04 | Validar que cada dominio devuelve resultados útiles en Tavily | P0 | [x] | 7 temas con resultados; se agregó `floridasturnpike.com` (vías) y `cityofdoral.com` (condado) |
 | F-05 | Pronóstico NWS por punto (calor / índice de calor) además de alertas | P1 | [ ] | `api.weather.gov/points/...` |
 | F-06 | Cortes de luz FPL: buscar feed o mapa con datos por ZIP | P1 | [ ] | Si no hay API, Tavily extract del mapa |
 | F-07 | Zonas de evacuación por dirección/ZIP (Miami-Dade GIS) | P1 | [ ] | Muy fuerte para la demo |
@@ -65,22 +66,22 @@
 
 | ID | Tarea | Prio | Estado | Notas |
 |---|---|---|---|---|
-| M-01 | Comando `--watch N` que repite consultas cada N minutos | P1 | [ ] | skill `tavily-monitor` |
-| M-02 | Línea base en JSON local y diff: avisar solo lo que cambió | P1 | [ ] | |
+| M-01 | Monitor que revisa cada 60 s | P1 | [x] | `miami_ready/monitor.py` |
+| M-02 | Avisar solo lo que cambió (FAA, NWS, clima, páginas nuevas vía Tavily) | P1 | [x] | |
 | M-03 | Suscripción por ZIP e idioma (archivo o SQLite) | P2 | [ ] | |
 | M-04 | Redacción de alerta corta con Claude a partir del diff | P1 | [ ] | |
-| M-05 | Aprobación humana antes de enviar cada alerta | P1 | [ ] | Punto de confianza para el jurado |
+| M-05 | Aprobación humana antes de enviar cada alerta | P1 | [~] | Bandeja de la oficina de crisis: se aprueba y registra; el envío real no está conectado |
 | M-06 | Historial de alertas enviadas | P2 | [ ] | |
 
 ## E4 · Interfaz web y mapa
 
 | ID | Tarea | Prio | Estado | Notas |
 |---|---|---|---|---|
-| W-01 | API FastAPI: `POST /ask`, `GET /airport`, `GET /alerts` | P0 | [ ] | Envuelve `ask()` y `live` |
-| W-02 | Página única: caja de pregunta, respuesta en markdown, fuentes como enlaces | P0 | [ ] | |
-| W-03 | Mostrar en vivo las herramientas que llama el agente (`on_tool` → SSE) | P1 | [ ] | Se ve "pensando" en la demo |
-| W-04 | Tablero: estado MIA + alertas NWS arriba, siempre visible | P1 | [ ] | |
-| W-05 | Selector de idioma EN / ES / HT | P1 | [ ] | |
+| W-01 | Servidor del tablero: `/api/state`, `/airport`, `/alerts`, `/ask` | P0 | [x] | `python -m miami_ready.server` → :8787 |
+| W-02 | Tablero: MIA ahora, salidas/llegadas, clima, caja de preguntas | P0 | [x] | `miami_ready/web/` |
+| W-03 | Mostrar en vivo cada fuente que consulta el agente y las páginas oficiales leídas | P1 | [x] | `POST /ask/stream` (NDJSON) + prueba |
+| W-04 | MIA/FLL/PBI + alertas NWS siempre visibles | P1 | [x] | |
+| W-05 | Ejemplos en EN / ES / HT y respuesta con formato (títulos, listas) | P1 | [x] | El agente ya responde en el idioma de la pregunta |
 | W-06 | Mapa con refugios abiertos y zonas de evacuación | P2 | [ ] | Leaflet |
 
 ## E5 · Canales
@@ -89,7 +90,7 @@
 |---|---|---|---|---|
 | C-01 | Bot de WhatsApp: pregunta → respuesta citada | P2 | [ ] | |
 | C-02 | Alertas por WhatsApp a suscriptores aprobadas por un humano (M-05) | P2 | [ ] | |
-| C-03 | Entrada por voz en la web (Web Speech API) | P2 | [ ] | |
+| C-03 | Entrada por voz | P2 | [~] | Jarvis llama a `/ask` con `"voice": true` |
 | C-04 | Respuesta hablada (TTS) | P2 | [ ] | |
 
 ## E6 · Calidad y pruebas
@@ -98,7 +99,7 @@
 |---|---|---|---|---|
 | Q-01 | Pruebas offline de parsers FAA y NWS | P0 | [x] | 6 pruebas, pasan |
 | Q-02 | Pruebas del loop con cliente falso (FAA y fuente que falla) | P0 | [x] | |
-| Q-03 | Pruebas de la API FastAPI | P1 | [ ] | |
+| Q-03 | Pruebas del servidor del tablero | P1 | [x] | `tests/test_server.py`; 27 pruebas offline pasan en total |
 | Q-04 | Set de 10 preguntas de evaluación con respuesta esperada y fuente esperada | P1 | [ ] | Correr antes del pitch |
 | Q-05 | Manejo de feeds caídos o lentos (timeout, mensaje claro, sin inventar) | P1 | [ ] | |
 | Q-06 | Respuestas de respaldo grabadas por si falla el wifi en la demo | P0 | [~] | Primeras 3 en `demo/` (texto); falta grabar en video |
@@ -114,6 +115,16 @@
 | P-05 | Video corto de respaldo de la demo | P1 | [ ] | |
 | P-06 | Actualizar `miami_ready/README.md` con lo construido | P0 | [ ] | |
 | P-07 | Enviar el proyecto (repo + video + descripción) | P0 | [ ] | Confirmar hora límite con el host |
+
+## E8 · Extras ya construidos (otra sesión del equipo)
+
+| ID | Qué | Estado | Dónde |
+|---|---|---|---|
+| X-01 | Tablero de vuelos de MIA en vivo (WebFIDS del aeropuerto) | [x] | `flights.py` |
+| X-02 | Botón "Simulate storm": tormenta simulada sobre MIA, marcada como simulación | [x] | `storm.py`, `demo.py` |
+| X-03 | Servidor MCP para que otros agentes usen Miami Ready | [x] | `mcp_server.py` |
+| X-04 | Réplica 3D de MIA y oficina de crisis con 12 agentes que proponen acciones | [x] | `sim/` (Next.js, :3710), `crisis.py` |
+| X-05 | Versión hablada para Jarvis | [x] | `server.py` (`voice`) |
 
 ---
 
@@ -137,9 +148,9 @@
 
 ## Orden sugerido
 
-**Ahora:** F-04 → W-01 → W-02
-**Luego:** W-01 → W-02 → W-03 → W-04
-**Después:** M-01 → M-02 → M-04 → M-05
+**Ahora:** Q-04 → Q-05 → P-01 (guion con el G20 y el botón de tormenta)
+**Luego:** F-05 → F-07 → M-04
+**Después:** W-06 → C-01
 **Al final:** Q-06 → P-01 → P-03 → P-06 → P-02 → P-07
 
 ## Bitácora
@@ -151,3 +162,4 @@
 | 2026-12-12 | `.env` creado; llave de Claude probada y funcionando |
 | 2026-12-12 | Llave de Tavily OK. Prueba de humo y 3 preguntas de demo (EN/ES/HT) funcionando con datos reales: retrasos en MIA y cierres de vías por la cumbre del G20 (14–15 dic, Doral) |
 | 2026-12-12 | Servidor MCP (`miami_ready/mcp_server.py`, stdio + HTTP con token) para conectar otros agentes; 8 herramientas, probado en vivo |
+| 2026-12-12 | Se borró la web FastAPI duplicada; sus mejoras (pasos en vivo, páginas leídas, formato, ejemplos EN/ES/HT) pasaron al tablero de :8787. Backlog al día con lo construido en paralelo |

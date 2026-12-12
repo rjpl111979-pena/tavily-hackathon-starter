@@ -62,6 +62,29 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 503)
         self.assertIn("ANTHROPIC_API_KEY", json.loads(ctx.exception.read())["texto"])
 
+    def test_ask_stream_sends_each_step_then_the_answer(self):
+        from miami_ready import agent
+
+        def fake_ask(question, on_tool=None, **_):
+            on_tool("mia_airport_status", {}, {"summary": "1 active FAA event(s).",
+                                               "source": "https://nasstatus.faa.gov/api/airport-status-information"})
+            on_tool("search_official", {"query": "MIA", "topic": "airport"}, {"results": [{"url": "https://x.gov/a"}]})
+            on_tool("read_page", {"urls": ["https://x.gov/a"]}, {"results": [{"url": "https://x.gov/a"}]})
+            return agent.Answer(text="MIA has delays.", tool_calls=[{}, {}, {}], seconds=1.23)
+
+        req = urllib.request.Request(self.base + "/ask/stream", data=b'{"question": "Is MIA delayed?"}', method="POST")
+        with mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "x", "TAVILY_API_KEY": "y"}), \
+                mock.patch.object(agent, "ask", fake_ask):
+            with urllib.request.urlopen(req) as r:
+                self.assertIn("ndjson", r.headers["Content-Type"])
+                events = [json.loads(line) for line in r.read().decode().splitlines()]
+        self.assertEqual([e["type"] for e in events], ["tool", "tool", "tool", "answer"])
+        self.assertEqual(events[0]["urls"], ["https://nasstatus.faa.gov/api/airport-status-information"])
+        self.assertEqual(events[1]["summary"], "1 result(s)")
+        self.assertEqual(events[1]["urls"], [])  # search hits are not listed as pages read
+        self.assertEqual(events[2]["urls"], ["https://x.gov/a"])
+        self.assertEqual(events[3]["text"], "MIA has delays.")
+
 
 if __name__ == "__main__":
     unittest.main()
