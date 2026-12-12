@@ -19,7 +19,8 @@ They call MIAMI_READY_URL (default http://127.0.0.1:8787). `situation` also pref
 and falls back to reading the feeds directly if it is not running.
 
 approve_proposal is off unless MIAMI_READY_MCP_ALLOW_APPROVE=1: approvals are the human check
-of the crisis office, so an agent may only approve where a person turned that on.
+of the crisis office, so an agent may only approve where a person turned that on. Approving a
+"rolando" or "alertas" proposal sends a real WhatsApp message (miami_ready/whatsapp.py).
 """
 
 from __future__ import annotations
@@ -47,6 +48,9 @@ load_dotenv(find_dotenv())
 Topic = Literal["storms", "county", "shelters", "outages", "roads", "airport", "help"]
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 CONTROL = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+# Approving can send a real WhatsApp message (ROLANDO, ALERTS): it reaches the outside world and cannot be undone,
+# so clients that honor these hints ask the person before calling it.
+SENDS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True)
 
 mcp = MCPServer(
     name="miami-ready",
@@ -243,12 +247,15 @@ async def storm_simulation(action: Literal["status", "start", "stop"] = "status"
     return await _api("/api/storm", {"on": action == "start"})
 
 
-@mcp.tool(title="Approve a crisis office proposal", annotations=CONTROL)
+@mcp.tool(title="Approve a crisis office proposal", annotations=SENDS)
 async def approve_proposal(module: str, id: str) -> dict:
     """Approve one pending proposal from the crisis office inbox (see crisis_office). Only works
     when the server owner set MIAMI_READY_MCP_ALLOW_APPROVE=1; approvals are the human check, so
     confirm with the person first. Approving records it and shows it in the office and the 3D
-    scene; real sending (WhatsApp, airport screens) is not connected."""
+    scene. WARNING: approving a ROLANDO (module "rolando") or ALERTS (module "alertas") proposal
+    sends a REAL WhatsApp message through LoroAPI to every number in WHATSAPP_TO (a dry run only if
+    LOROAPI_KEY or WHATSAPP_TO is missing); read its detail and get the person's explicit OK for that
+    exact message first. Other modules are only recorded (airport screens are not connected)."""
     if os.getenv("MIAMI_READY_MCP_ALLOW_APPROVE") != "1":
         raise ToolError("Approvals through MCP are turned off on this server: a person approves in the crisis "
                         "office (/sim/oficina/). The owner can allow it with MIAMI_READY_MCP_ALLOW_APPROVE=1.")

@@ -85,6 +85,8 @@ def apply(snap: dict) -> dict:
     snap["alerts"] = [{"event": "Severe Thunderstorm Warning (SIMULATED)", "severity": "Severe",
                        "headline": f"SIMULATED: Severe Thunderstorm Warning for Miami-Dade until {st['to']}. "
                                    "Winds to 60 mph, frequent lightning, flooding in low areas.",
+                       "headline_es": f"SIMULADO: Aviso de tormenta severa para Miami-Dade hasta {st['to']}. "
+                                      "Vientos de hasta 60 mph, rayos frecuentes e inundaciones en zonas bajas.",
                        "instruction": "Move indoors. Avoid flooded roads.", "url": f"simulated-{int(STATE['since'])}",
                        "simulated": True}] + list(snap.get("alerts") or [])
     w = dict(snap.get("weather") or {})

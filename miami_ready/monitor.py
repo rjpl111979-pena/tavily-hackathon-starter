@@ -18,13 +18,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
 from pathlib import Path
 
 from miami_ready import flights as fids
-from miami_ready import live, storm
+from miami_ready import es, live, storm
 from miami_ready.sources import AIRPORTS, TOPICS
 
 KMIA_URL = "https://api.weather.gov/stations/KMIA/observations/latest"
@@ -154,10 +155,14 @@ def diff(prev: dict | None, cur: dict) -> list[dict]:
         detail = "; ".join(d["text"] for d in row["details"])
         if row["status"] == "ON TIME":
             text = f"{row['name']} is back to normal operations (was {old.lower()})."
+            text_es = f"{row['name']} vuelve a operar normal (antes: {es.STATUS.get(old, old.lower())})."
         else:
             text = f"{row['name']}: {row['status'].lower()}" + (f" — {detail}" if detail else "") + "."
+            # the FAA detail is raw NOTAM text in English: the Spanish line gives the status and the time only
+            until = next((m.group(1) for d in row["details"] if (m := re.search(r"until (\d{1,2}:\d{2})\b", d["text"]))), None)
+            text_es = f"{row['name']}: {es.STATUS.get(row['status'], row['status'].lower())}" + (f" hasta {until}" if until else "") + "."
         out.append({"source": "FAA", "code": code, "level": "info" if row["status"] == "ON TIME" else row["level"],
-                    "status": row["status"], "text": text})
+                    "status": row["status"], "text": text, "text_es": text_es})
 
     out += _flight_changes(prev.get("flights"), cur.get("flights"))
 
@@ -167,15 +172,21 @@ def diff(prev: dict | None, cur: dict) -> list[dict]:
         if (a.get("url") or a.get("headline")) not in old_alerts:
             sev = (a.get("severity") or "").lower()
             out.append({"source": "NWS", "level": "urgent" if sev in ("extreme", "severe") else "important",
-                        "status": "NEW ALERT", "text": a.get("headline") or a.get("event") or "New alert"})
+                        "status": "NEW ALERT", "text": a.get("headline") or a.get("event") or "New alert",
+                        "text_es": a.get("headline_es") or f"Nueva alerta del NWS: {es.event(a.get('event'))}."})
     if prev:
+        # An alert that comes back under a new id (NWS updates, a restarted simulated storm) was replaced,
+        # not ended: only say "no longer active" when no current alert has the same event name.
+        still = {a.get("event") for a in cur.get("alerts") or [] if a.get("event")}
         for a in prev.get("alerts") or []:
-            if (a.get("url") or a.get("headline")) not in new_alerts:
+            if (a.get("url") or a.get("headline")) not in new_alerts and a.get("event") not in still:
                 out.append({"source": "NWS", "level": "info", "status": "ENDED",
-                            "text": f"{a.get('event') or 'Alert'} is no longer active."})
+                            "text": f"{a.get('event') or 'Alert'} is no longer active.",
+                            "text_es": f"{es.event(a.get('event'))}: ya no está activa."})
     if cur.get("simulated") and not prev.get("simulated"):
         out.insert(0, {"source": "DEMO", "level": "info", "status": "SIMULATED",
-                       "text": "Demo mode: airport status is simulated, not live FAA data."})
+                       "text": "Demo mode: airport status is simulated, not live FAA data.",
+                       "text_es": "Modo demo: el estado del aeropuerto es simulado, no son datos en vivo de la FAA."})
     return out
 
 
@@ -194,14 +205,18 @@ def _flight_changes(before: dict | None, now: dict | None) -> list[dict]:
             if not o:
                 continue
             word = "departure" if kind == "departures" else "arrival"
+            leg_es = f"{f['flight']} {'salida a' if word == 'departure' else 'llegada desde'} {f['city'].title()}"
             if f["state"] == "CANCELLED" and o["state"] != "CANCELLED":
                 out.append({"source": "MIA", "level": "urgent", "status": "CANCELLED", "flight": f["flight"],
-                            "text": f"{f['flight']} {word} {'to' if word == 'departure' else 'from'} {f['city'].title()} is cancelled."})
+                            "text": f"{f['flight']} {word} {'to' if word == 'departure' else 'from'} {f['city'].title()} is cancelled.",
+                            "text_es": f"{leg_es}: cancelado."})
             elif f["delay_min"] >= BIG_DELAY_MIN and o["delay_min"] < BIG_DELAY_MIN:
                 h, m = divmod(f["delay_min"], 60)
                 out.append({"source": "MIA", "level": "important", "status": "DELAYED", "flight": f["flight"],
                             "text": f"{f['flight']} {word} {'to' if word == 'departure' else 'from'} {f['city'].title()} "
-                                    f"now {h}h{m:02d} late ({f['status']}), gate {f['gate'] or '—'}."})
+                                    f"now {h}h{m:02d} late ({f['status']}), gate {f['gate'] or '—'}.",
+                            "text_es": f"{leg_es}: {h}h{m:02d} de retraso ({es.fids_status(f['status'])}), "
+                                       f"puerta {f['gate'] or '—'}."})
     return out
 
 
@@ -242,6 +257,7 @@ class Monitor:
         self.on_event: list = []  # callbacks(event): WhatsApp, Jarvis, etc.
         self._last_news = 0.0
         self._lock = threading.Lock()
+        self._tick_lock = threading.Lock()  # one tick at a time: a slow, older snapshot must not overwrite a newer one
         self._load()
 
     def _load(self) -> None:
@@ -278,6 +294,10 @@ class Monitor:
         return out
 
     def tick(self, tavily=None) -> list[dict]:
+        with self._tick_lock:
+            return self._tick(tavily)
+
+    def _tick(self, tavily=None) -> list[dict]:
         snap = snapshot()
         with self._lock:
             # keep the last good value of a feed that failed this time
