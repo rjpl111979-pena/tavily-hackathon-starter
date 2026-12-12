@@ -237,7 +237,9 @@ class Handler(BaseHTTPRequestHandler):
             on = bool(self._json_body().get("on"))
             st = storm.start() if on else storm.stop()
             crisis.publish("faa", "faa.storm", {"title": ("SIMULATED thunderstorm over MIA: ground stop until " + st["to"])
-                                                if on else "Simulated storm ended: back to live data"})
+                                                if on else "Simulated storm ended: back to live data",
+                                                "title_es": ("SIMULADO: tormenta sobre MIA, parada en tierra hasta " + st["to"])
+                                                if on else "Tormenta simulada terminada: de vuelta a datos en vivo"})
             if MONITOR:
                 def _after_storm():
                     MONITOR.tick(None)

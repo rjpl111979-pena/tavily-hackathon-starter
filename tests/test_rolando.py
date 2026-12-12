@@ -7,7 +7,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from miami_ready import crisis, whatsapp
+from miami_ready import crisis, monitor, whatsapp
 from miami_ready.whatsapp import LoroAPI, LoroAPIError
 
 
@@ -130,7 +130,7 @@ class RolandoTest(unittest.TestCase):
             crisis.publish("vuelos", "flight.delayed", {"title": f"XX {n} now 1h late"})
         crisis.publish("clima", "clima.alert", {"title": "Severe Thunderstorm Warning"})
         [p] = self.pending({"airports": {}})
-        self.assertIn("WEATHER: Severe Thunderstorm Warning", p["detail"])
+        self.assertIn("CLIMA: Severe Thunderstorm Warning", p["detail"])
         self.assertIn("+4 cambios más de vuelos", p["detail"])
 
     def test_dry_run_is_recorded_and_shown(self):
@@ -145,11 +145,11 @@ class RolandoTest(unittest.TestCase):
         self.assertEqual(agent["live_label"], "sent on WhatsApp")
         self.assertIn("dry run", agent["live"][0]["title"])
 
-    def test_approved_alert_goes_out_through_rolando(self):
+    def test_approved_alert_goes_out_through_rolando_in_english(self):
         snap = {"alerts": [{"event": "Hurricane Warning", "severity": "Extreme", "headline": "Hurricane warning for Miami-Dade",
                             "url": "https://nws.test/1"}]}
         alert = next(p for p in crisis.proposals(snap) if p["module"] == "alertas")
-        with mock.patch.dict(os.environ, ENV), mock.patch("urllib.request.urlopen", fake_urlopen(sent := [])):
+        with mock.patch.dict(os.environ, dict(ENV, ROLANDO_LANG="en")), mock.patch("urllib.request.urlopen", fake_urlopen(sent := [])):
             res = crisis.confirm("alertas", alert["id"], snap)
         self.assertEqual(res["whatsapp"]["sent"], 2)
         self.assertIn("Hurricane Warning", sent[0]["body"]["text"])
@@ -159,6 +159,57 @@ class RolandoTest(unittest.TestCase):
         agent = next(a for a in crisis.office({})["agents"] if a["module"] == "rolando")
         self.assertIn("WhatsApp from +573001234567: Recibido", agent["events"][0]["text"])
         self.assertEqual(self.pending({"airports": {}}), [])
+
+
+class SpanishMessageTest(unittest.TestCase):
+    """The WhatsApp update reads in one language and never says a live alert has ended."""
+
+    def setUp(self):
+        crisis.BUS.clear(); crisis.APPROVED.clear(); crisis.SENT.clear(); crisis.NOTICES.clear()
+        crisis._rolando_seen[0] = crisis._seq[0]
+
+    def test_replaced_alert_is_not_reported_as_ended(self):
+        a1 = {"event": "Severe Thunderstorm Warning (SIMULATED)", "url": "simulated-1", "severity": "Severe"}
+        a2 = dict(a1, url="simulated-2")
+        events = monitor.diff({"alerts": [a1]}, {"alerts": [a2]})
+        self.assertFalse([e for e in events if e["status"] == "ENDED"])
+        gone = monitor.diff({"alerts": [a1]}, {"alerts": []})
+        self.assertEqual(gone[0]["text_es"], "Aviso de tormenta severa (SIMULADA): ya no está activa.")
+
+    def test_system_events_carry_spanish_text(self):
+        f = {"flight": "AA 123", "scheduled": "10:00", "city": "BOGOTA", "gate": "D5", "status": "Delayed 11:30"}
+        before = {"departures": {"flights": [dict(f, state="ON TIME", delay_min=0)]}}
+        now = {"departures": {"flights": [dict(f, state="DELAYED", delay_min=90)]}}
+        [e] = monitor.diff({"flights": before}, {"flights": now})
+        self.assertEqual(e["text_es"], "AA 123 salida a Bogota: 1h30 de retraso (demorado 11:30), puerta D5.")
+        [a] = monitor.diff({}, {"alerts": [{"event": "Flood Watch", "url": "u1"}]})
+        self.assertIn("Vigilancia de inundación", a["text_es"])
+
+    def test_message_uses_spanish_titles_and_labels(self):
+        snap = {"airports": {"MIA": {"status": "GROUND STOP"}}, "storm": {"to": "15:30"}, "simulated": True,
+                "alerts": [{"event": "Severe Thunderstorm Warning (SIMULATED)", "severity": "Severe"}]}
+        crisis.publish("faa", "faa.storm", {"title": "SIMULATED thunderstorm over MIA: ground stop until 15:30",
+                                            "title_es": "SIMULADO: tormenta sobre MIA, parada en tierra hasta 15:30"})
+        crisis.on_monitor_event({"source": "MIA", "status": "CANCELLED", "flight": "AA 9",
+                                 "text": "AA 9 departure to Lima is cancelled.", "text_es": "AA 9 salida a Lima: cancelado."})
+        with mock.patch.dict(os.environ, {"ROLANDO_LANG": "es", "ANTHROPIC_API_KEY": ""}):
+            [p] = [x for x in crisis.proposals(snap) if x["module"] == "rolando"]
+        d = p["detail"]
+        self.assertIn("FAA: SIMULADO: tormenta sobre MIA", d)
+        self.assertIn("VUELOS: AA 9 salida a Lima: cancelado.", d)
+        self.assertIn("Aviso de tormenta severa (SIMULADA)", d)
+        for english in ("thunderstorm", "cancelled", "WEATHER", "FLIGHTS", "Warning"):
+            self.assertNotIn(english, d)
+
+    def test_approved_alert_goes_out_in_spanish(self):
+        snap = {"alerts": [{"event": "Hurricane Warning", "severity": "Extreme", "headline": "Hurricane warning for Miami-Dade",
+                            "url": "https://nws.test/1"}]}
+        alert = next(p for p in crisis.proposals(snap) if p["module"] == "alertas")
+        self.assertEqual(alert["title_es"], "Enviar alerta de WhatsApp: Aviso de huracán")
+        with mock.patch.dict(os.environ, dict(ENV, ROLANDO_LANG="es")), \
+                mock.patch("urllib.request.urlopen", fake_urlopen(sent := [])):
+            crisis.confirm("alertas", alert["id"], snap)
+        self.assertTrue(sent[0]["body"]["text"].startswith("⚠️ *Miami Ready · Aviso de huracán*"))
 
 
 if __name__ == "__main__":

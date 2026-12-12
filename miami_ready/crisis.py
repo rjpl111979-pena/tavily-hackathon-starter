@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from miami_ready import storm, whatsapp
+from miami_ready import es, storm, whatsapp
 from miami_ready.flights import MIAMI_TZ
 
 AIRPORT_FILE = Path(__file__).resolve().parent / "data" / "airport_MIA.json"
@@ -81,7 +81,8 @@ def on_monitor_event(e: dict) -> None:
         topic = module + ".page"
     else:
         module, topic = SOURCE_TOPIC.get(e.get("source"), ("faa", "faa.update"))
-    publish(module, topic, {"title": e.get("text", ""), "flight_no": (e.get("flight") or "").replace(" ", "") or None,
+    publish(module, topic, {"title": e.get("text", ""), "title_es": e.get("text_es"),
+                            "flight_no": (e.get("flight") or "").replace(" ", "") or None,
                             "level": e.get("level"), "url": e.get("url")}, source=e.get("source", ""))
 
 
@@ -98,6 +99,7 @@ def proposals(snap: dict | None) -> list[dict]:
         return []
     out: list[dict] = []
     tag = "SIMULATED · " if snap.get("simulated") else ""
+    tag_es = "SIMULADO · " if snap.get("simulated") else ""
     st = snap.get("storm") or {}
     mia = (snap.get("airports") or {}).get("MIA") or {}
     status = mia.get("status", "ON TIME")
@@ -105,39 +107,53 @@ def proposals(snap: dict | None) -> list[dict]:
     arrs = ((snap.get("flights") or {}).get("arrivals") or {}).get("summary") or {}
     key = f"{status}-{st.get('from', '')}"
 
-    def add(module, pid, title, detail, by):
+    def add(module, pid, title, detail, by, title_es=None, detail_es=None):
         out.append({"module": module, "label": LABEL[module], "id": pid, "option_id": None, "title": tag + title,
                     "detail": detail, "by": by, "at": _now().strftime("%H:%M"), "action": "approve", "href": "/",
-                    "flight_no": None})
+                    "flight_no": None, "title_es": tag_es + title_es if title_es else None, "detail_es": detail_es})
 
     if status in ("GROUND STOP", "GROUND DELAY", "DELAYED"):
         until = f" until {st['to']}" if st.get("to") else ""
         add("web", f"notice-{key}", f"Publish on airport screens: MIA {status.lower()}{until}",
             f"“{'Thunderstorms' if st else 'FAA'}: flights at MIA are {status.lower()}{until}. Check your flight status "
-            "before coming to the airport. Rebooking is free at your airline's counter or app.”", "NOTICES · from FAA status")
+            "before coming to the airport. Rebooking is free at your airline's counter or app.”", "NOTICES · from FAA status",
+            f"Publicar en pantallas del aeropuerto: MIA {es.STATUS.get(status, status.lower())}"
+            + (f" hasta {st['to']}" if st.get("to") else ""))
         add("alertas", f"wa-{key}", "Send WhatsApp alert to MIA travelers who subscribed",
             f"{deps.get('delayed', 0)} departures and {arrs.get('delayed', 0)} arrivals delayed, "
             f"{deps.get('cancelled', 0) + arrs.get('cancelled', 0)} cancelled in the next 3 h. Link to official status.",
-            "ALERTS · from FAA + flights")
+            "ALERTS · from FAA + flights", "Enviar alerta de WhatsApp a viajeros de MIA suscritos",
+            f"MIA: {es.STATUS.get(status, status.lower())}" + (f" hasta {st['to']}" if st.get("to") else "") + ". "
+            f"{deps.get('delayed', 0)} salidas y {arrs.get('delayed', 0)} llegadas demoradas, "
+            f"{deps.get('cancelled', 0) + arrs.get('cancelled', 0)} canceladas en las próximas 3 h. "
+            "Revisa el estado de tu vuelo con tu aerolínea antes de ir al aeropuerto.")
     if status == "GROUND STOP" or st:
         add("rampa", f"ramp-{key}", "Lightning hold on the ramp: stop fueling and baggage loading",
-            "Lightning within 5 miles of MIA: ground crews inside, fueling paused, aircraft at gates chocked.", "RAMP · from NWS + FAA")
+            "Lightning within 5 miles of MIA: ground crews inside, fueling paused, aircraft at gates chocked.", "RAMP · from NWS + FAA",
+            "Alerta de rayos en plataforma: suspender combustible y carga de equipaje")
         add("carga", f"cargo-{key}", "Move perishable cargo to cold storage until the stop lifts",
-            "Cargo for flights held by the ground stop: perishables to cold rooms, re-plan on the next departures.", "CARGO · from flights")
+            "Cargo for flights held by the ground stop: perishables to cold rooms, re-plan on the next departures.", "CARGO · from flights",
+            "Mover la carga perecedera a cámaras frías hasta que se levante la parada")
         add("pasajeros", f"pax-{key}", "Open the rebooking desk and hotel list at arrivals",
-            "Passengers with cancelled connections: rebooking desk, hotel vouchers list, ground transport info.", "PASSENGERS · from flights")
+            "Passengers with cancelled connections: rebooking desk, hotel vouchers list, ground transport info.", "PASSENGERS · from flights",
+            "Abrir el mostrador de reprogramación y la lista de hoteles en llegadas")
     for a in snap.get("alerts") or []:
         if (a.get("severity") or "").lower() in ("severe", "extreme"):
             add("alertas", f"nws-{a.get('url') or a.get('headline')}", f"Send WhatsApp alert: {a.get('event')}",
-                (a.get("headline") or "")[:220], "WEATHER · from NWS")
+                (a.get("headline") or "")[:220], "WEATHER · from NWS",
+                f"Enviar alerta de WhatsApp: {es.event(a.get('event'))}",
+                (a.get("headline_es") or f"{es.event(a.get('event'))} para Miami-Dade. Sigue las indicaciones oficiales del NWS.")[:220])
             add("refugios", f"shelter-{a.get('url') or a.get('headline')}", "Check open shelters and share the list",
-                "Search Miami-Dade emergency pages for open shelters and cooling centers; attach to the alert.", "SHELTERS · via Tavily")
+                "Search Miami-Dade emergency pages for open shelters and cooling centers; attach to the alert.", "SHELTERS · via Tavily",
+                "Revisar refugios abiertos y compartir la lista")
     worst = [f for f in ((snap.get("flights") or {}).get("departures") or {}).get("summary", {}).get("worst", [])
              if f.get("state") == "CANCELLED" or f.get("delay_min", 0) >= 120][:2]
     for f in worst:
         word = "cancelled" if f["state"] == "CANCELLED" else f"{f['delay_min'] // 60}h{f['delay_min'] % 60:02d} late"
+        word_es = "cancelado" if f["state"] == "CANCELLED" else f"{f['delay_min'] // 60}h{f['delay_min'] % 60:02d} de retraso"
         add("vuelos", f"pax-{f['flight']}-{f['scheduled']}", f"Notify passengers of {f['flight']} to {f['city'].title()} ({word})",
-            f"Gate {f.get('gate') or '—'} · rebooking options and meal vouchers per the airline's policy.", "FLIGHTS · from airport display")
+            f"Gate {f.get('gate') or '—'} · rebooking options and meal vouchers per the airline's policy.", "FLIGHTS · from airport display",
+            f"Avisar a los pasajeros del {f['flight']} a {f['city'].title()} ({word_es})")
     from miami_ready import intel  # agents that searched their official sources (Tavily) and reasoned (Claude)
     for b in list(intel.BRIEFS.values()):
         if b.get("action"):
@@ -147,15 +163,57 @@ def proposals(snap: dict | None) -> list[dict]:
             out[-1]["href"] = b["source_url"]
     news = _rolando_news()
     if news:
+        n = len(whatsapp.recipients())
         add("rolando", f"wa-update-{news[-1]['seq']}", f"Send WhatsApp update to {_audience()}",
-            rolando_message(snap, news), "ROLANDO · from everything in the room")
+            rolando_message(snap, news), "ROLANDO · from everything in the room",
+            f"Enviar actualización por WhatsApp a {n} contacto{'s' if n != 1 else ''}" if n
+            else "Enviar actualización por WhatsApp al equipo (aún sin números)")
     return [p for p in out if p["id"] not in APPROVED]
 
 
 # ---------- ROLANDO: WhatsApp updates ----------
 
-STATUS_ES = {"ON TIME": "operando normal", "GROUND STOP": "parada en tierra", "GROUND DELAY": "programa de demoras en tierra",
-             "DELAYED": "con demoras", "CLOSED": "cerrado"}
+LABEL_ES = {"occ": "JEFE", "faa": "FAA", "clima": "CLIMA", "vuelos": "VUELOS", "refugios": "REFUGIOS", "energia": "ENERGÍA",
+            "vias": "VÍAS", "alertas": "ALERTAS", "ayudas": "AYUDAS", "rampa": "RAMPA", "carga": "CARGA", "web": "AVISOS",
+            "pasajeros": "PASAJEROS", "rolando": "ROLANDO"}
+_ES_CACHE: dict[str, str] = {}   # bus event id → Spanish translation by Claude (free text with no Spanish version)
+_es_pending: set[str] = set()
+
+
+def _translate_es(eid: str, text: str) -> None:
+    try:
+        from anthropic import Anthropic
+        from miami_ready.agent import DEFAULT_MODEL
+        r = Anthropic().messages.create(
+            model=DEFAULT_MODEL, max_tokens=2000,
+            system="Translate the user's text into Spanish for a WhatsApp update from an emergency office in Miami. "
+                   "Return only the translation, one line. Keep flight numbers, gates, times, URLs and agency names "
+                   "(FAA, NWS, FPL...) as they are; write SIMULATED as SIMULADO.",
+            messages=[{"role": "user", "content": text}])
+        out = " ".join(b.text for b in r.content if b.type == "text").strip()
+        if out:
+            _ES_CACHE[eid] = out
+    except Exception:
+        pass  # keep the original text
+    finally:
+        _es_pending.discard(eid)
+
+
+def _text(e: dict, en: bool) -> str:
+    """An event's text in the message language. Spanish: its own title_es, else Claude's translation (made in the
+    background the first time, if ANTHROPIC_API_KEY is set), else the original."""
+    p = e.get("payload") or {}
+    title = str(p.get("title") or e["topic"])
+    if en:
+        return title
+    if p.get("title_es"):
+        return str(p["title_es"])
+    if e["id"] in _ES_CACHE:
+        return _ES_CACHE[e["id"]]
+    if os.getenv("ANTHROPIC_API_KEY") and e["id"] not in _es_pending:
+        _es_pending.add(e["id"])
+        threading.Thread(target=_translate_es, args=(e["id"], title), daemon=True).start()
+    return title
 
 
 def _audience() -> str:
@@ -186,7 +244,7 @@ def rolando_message(snap: dict | None, news: list[dict]) -> str:
     sim = (" (SIMULATED)" if en else " (SIMULADO)") if snap.get("simulated") else ""
     until = (f" until {st['to']}" if en else f" hasta {st['to']}") if st.get("to") and status != "ON TIME" else ""
     lines = [f"{light} *Miami Ready · {'Update' if en else 'Actualización'} {_now().strftime('%H:%M')}*{sim}",
-             f"✈️ MIA: {status.lower() if en else STATUS_ES.get(status, status.lower())}{until} (FAA)"]
+             f"✈️ MIA: {status.lower() if en else es.STATUS.get(status, status.lower())}{until} (FAA)"]
     if fl:
         cancelled = deps.get("cancelled", 0) + arrs.get("cancelled", 0)
         lines.append(f"🛫 Next 3 h: {deps.get('delayed', 0)} departures and {arrs.get('delayed', 0)} arrivals delayed, "
@@ -194,7 +252,8 @@ def rolando_message(snap: dict | None, news: list[dict]) -> str:
                      f"🛫 Próximas 3 h: {deps.get('delayed', 0)} salidas y {arrs.get('delayed', 0)} llegadas demoradas, "
                      f"{cancelled} canceladas")
     if alerts:
-        names = ", ".join(dict.fromkeys(a.get("event", "") for a in alerts if a.get("event")))[:160]
+        names = ", ".join(dict.fromkeys((a.get("event", "") if en else es.event(a.get("event")))
+                                        for a in alerts if a.get("event")))[:160]
         lines.append(f"🌩️ {'NWS alerts' if en else 'Alertas NWS'}: {names}")
     lines.append("")
     lines.append("*What changed:*" if en else "*Novedades:*")
@@ -203,9 +262,8 @@ def rolando_message(snap: dict | None, news: list[dict]) -> str:
     flights = [e for e in news if e["module"] == "vuelos"]
     shown = main + flights[-max(0, 6 - len(main)):] if len(main) < 6 else main
     for e in shown:
-        p = e.get("payload") or {}
-        who = LABEL.get(e["module"], e["module"]).split(" · ")[0]
-        lines.append(f"• {who}: {str(p.get('title') or e['topic'])[:140]}")
+        who = LABEL.get(e["module"], e["module"]).split(" · ")[0] if en else LABEL_ES.get(e["module"], e["module"].upper())
+        lines.append(f"• {who}: {_text(e, en)[:160]}")
     more = len(flights) - sum(1 for e in shown if e["module"] == "vuelos")
     if more > 0:
         lines.append(f"• +{more} more flight changes" if en else f"• +{more} cambios más de vuelos")
@@ -247,11 +305,19 @@ def confirm(module: str, pid: str, snap: dict | None) -> dict:
         res = _rolando_send(item["detail"], "situation update")
         return {"ok": True, "module": module, "id": pid, "whatsapp": res, "texto": f"Rolando: {res['note']}"}
     else:
-        publish(module, f"{module}.approved", {"title": f"Approved: {item['title']}"})
-    if module == "alertas":  # an approved alert goes out on WhatsApp through ROLANDO
-        title = item["title"].replace("Send WhatsApp alert to MIA travelers who subscribed", "MIA travel alert") \
-                             .replace("Send WhatsApp alert: ", "")
-        res = _rolando_send(f"⚠️ *Miami Ready · {title}*\n{item['detail']}", title)
+        publish(module, f"{module}.approved", {"title": f"Approved: {item['title']}",
+                                               "title_es": f"Aprobado: {item['title_es']}" if item.get("title_es") else None})
+    if module == "alertas":  # an approved alert goes out on WhatsApp through ROLANDO, in his language
+        en = os.getenv("ROLANDO_LANG", "es").lower().startswith("en")
+        if en or not item.get("title_es"):
+            title = item["title"].replace("Send WhatsApp alert to MIA travelers who subscribed", "MIA travel alert") \
+                                 .replace("Send WhatsApp alert: ", "")
+            detail = item["detail"]
+        else:
+            title = item["title_es"].replace("Enviar alerta de WhatsApp a viajeros de MIA suscritos", "Alerta para viajeros de MIA") \
+                                    .replace("Enviar alerta de WhatsApp: ", "")
+            detail = item.get("detail_es") or item["detail"]
+        res = _rolando_send(f"⚠️ *Miami Ready · {title}*\n{detail}", title)
         return {"ok": True, "module": module, "id": pid, "whatsapp": res, "texto": f"Approved. Rolando: {res['note']}"}
     return {"ok": True, "module": module, "id": pid,
             "texto": "Approved and recorded. Real sending to the airport screens is not connected in this demo."}
