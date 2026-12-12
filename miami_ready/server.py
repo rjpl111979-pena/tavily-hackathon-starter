@@ -2,6 +2,9 @@
 
     uv run python -m miami_ready.server            # http://127.0.0.1:8787
 
+    GET  /                       → dashboard (miami_ready/web/)
+    GET  /api/state?since=N      → monitor snapshot (airports, flights, alerts, weather) + new events
+    GET  /api                    → service status
     GET  /health                 → {"ok": true}
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
     GET  /alerts                 → live NWS alerts for Miami-Dade (no keys)
@@ -17,11 +20,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dotenv import find_dotenv, load_dotenv
 
 from miami_ready import live
+from miami_ready.monitor import Monitor, tavily_if_configured
+
+WEB = Path(__file__).resolve().parent / "web"
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript",
+         ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon"}
+MONITOR: Monitor | None = None  # started by main(); tests leave it off
 
 VOICE_STYLE = (
     "\n\n(Your answer will be read aloud by a voice assistant. Use at most 4 short sentences, "
@@ -69,9 +80,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):  # CORS preflight
         self._send(204, {})
 
+    def _file(self, rel: str) -> None:
+        path = (WEB / rel).resolve()
+        if WEB not in path.parents or not path.is_file():
+            return self._send(404, {"ok": False, "texto": "Not found."})
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", TYPES.get(path.suffix, "application/octet-stream"))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
+        url = urlparse(self.path)
         try:
-            if self.path == "/":
+            if url.path == "/":
+                return self._file("index.html")
+            if url.path.startswith("/web/"):
+                return self._file(url.path[len("/web/"):])
+            if url.path == "/api/state":
+                if MONITOR is None:
+                    return self._send(503, {"ok": False, "texto": "Monitor is not running."})
+                since = int((parse_qs(url.query).get("since") or ["0"])[0] or 0)
+                return self._send(200, {"ok": True, **MONITOR.state(since)})
+            if url.path == "/api":
                 status = live.airport_status()
                 return self._send(200, {
                     "service": "Miami Ready",
@@ -80,12 +113,12 @@ class Handler(BaseHTTPRequestHandler):
                     "endpoints": {"GET /airport": "FAA status MIA/FLL/PBI", "GET /alerts": "NWS alerts Miami-Dade",
                                   "POST /ask": '{"question": "...", "voice": true}', "GET /health": "ok"},
                 })
-            if self.path == "/health":
+            if url.path == "/health":
                 return self._send(200, {"ok": True})
-            if self.path == "/airport":
+            if url.path == "/airport":
                 status = live.airport_status()
                 return self._send(200, {"ok": True, "texto": voice_airport_text(status), **status})
-            if self.path == "/alerts":
+            if url.path == "/alerts":
                 return self._send(200, {"ok": True, **live.weather_alerts()})
             self._send(404, {"ok": False, "texto": "Not found."})
         except Exception as exc:
@@ -121,9 +154,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Miami Ready HTTP server.")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--interval", type=int, default=60, help="Monitor: seconds between checks.")
     args = parser.parse_args()
     load_dotenv(find_dotenv())
-    print(f"Miami Ready on http://{args.host}:{args.port}  (GET /airport, /alerts · POST /ask)")
+    global MONITOR
+    MONITOR = Monitor(interval=args.interval)
+    MONITOR.on_event.append(lambda e: print(f"[monitor] {e['source']} {e['status']}: {e['text']}"))
+    MONITOR.start(tavily_if_configured())
+    print(f"Miami Ready on http://{args.host}:{args.port}  (dashboard / · GET /api/state, /airport, /alerts · POST /ask)")
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 
 

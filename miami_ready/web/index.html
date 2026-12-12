@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Miami Ready · MIA live</title>
+  <meta name="description" content="Live, official status for Miami International Airport and Miami-Dade storms, with Claude + Tavily.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090c15'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='13' font-weight='700' fill='%23f1d99c' text-anchor='middle'%3EMIA%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500&family=Instrument+Serif:ital@1&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/web/styles.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <span class="flap flap-sm" data-flap="MIAMI READY" aria-label="Miami Ready"></span>
+      <span class="sub">Miami-Dade · <em>storms &amp; airport</em></span>
+    </div>
+    <div class="estado-red">
+      <span class="demo" id="demo" hidden>SIMULATED DEMO DATA</span>
+      <span class="led" id="led"></span><span id="actualizado">connecting…</span>
+      <span class="reloj" id="reloj" aria-label="Miami time">--:--</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="fila-1">
+      <article class="mia panel" aria-labelledby="mia-tit">
+        <div class="mia-cab">
+          <div>
+            <p class="eti">Miami International Airport</p>
+            <h1 id="mia-tit"><span class="codigo">MIA</span><span class="nombre">right <em>now</em></span></h1>
+          </div>
+          <span class="flap flap-lg" id="mia-estado" data-flap="LOADING" aria-live="polite"></span>
+        </div>
+        <p class="mia-detalle" id="mia-detalle">Reading the FAA status feed…</p>
+
+        <div class="cifras" id="cifras">
+          <div class="cifra-grupo">
+            <p class="eti">Departures · next 3 h</p>
+            <div class="cifra-fila">
+              <div class="cifra"><b data-c="dep-scheduled">–</b><span>scheduled</span></div>
+              <div class="cifra ok"><b data-c="dep-on_time">–</b><span>on time</span></div>
+              <div class="cifra warn"><b data-c="dep-delayed">–</b><span>delayed</span></div>
+              <div class="cifra bad"><b data-c="dep-cancelled">–</b><span>cancelled</span></div>
+            </div>
+          </div>
+          <div class="cifra-grupo">
+            <p class="eti">Arrivals · next 3 h</p>
+            <div class="cifra-fila">
+              <div class="cifra"><b data-c="arr-scheduled">–</b><span>scheduled</span></div>
+              <div class="cifra ok"><b data-c="arr-on_time">–</b><span>on time</span></div>
+              <div class="cifra warn"><b data-c="arr-delayed">–</b><span>delayed</span></div>
+              <div class="cifra bad"><b data-c="arr-cancelled">–</b><span>cancelled</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="clima" id="clima">
+          <span class="clima-temp" id="clima-temp">--°</span>
+          <span class="clima-txt"><b id="clima-cond">Weather at MIA</b><small id="clima-extra">NWS station KMIA</small></span>
+        </div>
+      </article>
+
+      <aside class="lado">
+        <section class="panel aeropuertos" aria-labelledby="ap-tit">
+          <h2 id="ap-tit" class="eti">South Florida airports · FAA</h2>
+          <ul id="aeropuertos"></ul>
+        </section>
+        <section class="panel alertas" aria-labelledby="al-tit">
+          <h2 id="al-tit" class="eti">Weather alerts · Miami-Dade · NWS</h2>
+          <ul id="alertas"><li class="vacio">Loading…</li></ul>
+        </section>
+      </aside>
+    </section>
+
+    <section class="panel tablero" aria-labelledby="tab-tit">
+      <div class="tab-cab">
+        <h2 id="tab-tit" class="tab-tit"><b></b><span id="tab-nombre">Departures</span> · MIA</h2>
+        <div class="tab-controles" role="group" aria-label="Board">
+          <button type="button" class="pild on" data-kind="departures">Departures</button>
+          <button type="button" class="pild" data-kind="arrivals">Arrivals</button>
+          <label class="solo"><input type="checkbox" id="solo-demoras"> Delays only</label>
+        </div>
+      </div>
+      <div class="tab-cols" aria-hidden="true"><span>Time</span><span>Flight</span><span id="col-ciudad">Destination</span><span>Gate</span><span>Status</span></div>
+      <ol class="tab-filas" id="vuelos"></ol>
+      <p class="fuente">Source: Miami International Airport flight information display (WebFIDS), refreshed every 2 minutes.</p>
+    </section>
+
+    <section class="fila-3">
+      <section class="panel feed" aria-labelledby="feed-tit">
+        <h2 id="feed-tit" class="eti">Monitor · only what changed</h2>
+        <ol id="eventos"><li class="vacio">Waiting for the first check…</li></ol>
+      </section>
+
+      <section class="panel preguntar" aria-labelledby="ask-tit">
+        <h2 id="ask-tit" class="eti">Ask Miami Ready · Claude + Tavily</h2>
+        <form id="form-ask">
+          <label class="sr" for="pregunta">Your question</label>
+          <textarea id="pregunta" rows="2" placeholder="Is MIA delayed right now, and why?  ·  ¿Hay refugios abiertos en Hialeah?"></textarea>
+          <div class="sugerencias">
+            <button type="button">Is MIA delayed right now, and why?</button>
+            <button type="button">¿Qué hago si me cancelan el vuelo en MIA por tormenta?</button>
+            <button type="button">Are there power outages in Miami-Dade?</button>
+          </div>
+          <button class="flap" type="submit" data-flap="ASK" aria-label="Ask"></button>
+        </form>
+        <div class="respuesta" id="respuesta" aria-live="polite"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="pie">Official sources only: FAA · National Weather Service · Miami International Airport · Miami-Dade County · FPL · FDOT. In an emergency call 911.</footer>
+  <script src="/web/app.js"></script>
+</body>
+</html>

@@ -14,6 +14,22 @@ uv run python -m unittest discover tests        # offline tests
 
 The question mode needs `ANTHROPIC_API_KEY` and `TAVILY_API_KEY` in `.env`.
 
+## Dashboard and monitor
+
+```bash
+uv run python -m miami_ready.server     # open http://localhost:8787
+uv run python -m miami_ready.monitor    # same monitor in the terminal, prints only changes
+```
+
+The dashboard shows MIA right now (FAA status, departures and arrivals for the next 3 hours,
+weather at the airport), FLL and PBI, NWS alerts for Miami-Dade, a live departures/arrivals
+board, the monitor feed and an "Ask" box (Claude + Tavily).
+
+The monitor checks every 60 s and reports only what changed: a ground stop starts or clears,
+a flight is cancelled or passes one hour late, an NWS alert is issued or ends. With a Tavily key
+it also reports new official pages about MIA and storms from the last day (every 15 min).
+Flights come from the airport's own flight display (WebFIDS), which Tavily found.
+
 ## Voice (Jarvis) and other front ends
 
 ```bash
@@ -48,10 +64,12 @@ Topics and their domains live in [`sources.py`](sources.py): `storms`, `county`,
 - `live.py`: FAA and NWS feeds (no API key)
 - `agent.py`: the Claude + Tavily loop; `ask(question)` returns text and the tool calls it made
 - `__main__.py`: command line
-- `server.py`: HTTP server for voice and dashboards
+- `server.py`: HTTP server: dashboard, monitor API, voice endpoints
+- `monitor.py`: snapshots + diff → change events (`on_event` callbacks for alert channels)
+- `flights.py`: MIA departures and arrivals from WebFIDS
+- `web/`: dashboard (HTML, CSS, JS, no build step)
 
 ## Next
 
-- Monitor: re-run every N minutes and alert only on what changed (Tavily `tavily-monitor` skill)
 - WhatsApp alerts by ZIP code, with a human approving each alert before it goes out
-- Map dashboard
+- Map of shelters, outages and road closures
