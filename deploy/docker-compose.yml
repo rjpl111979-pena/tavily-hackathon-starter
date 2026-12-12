@@ -1,4 +1,6 @@
 # Run from the repo root: docker compose -f deploy/docker-compose.yml up -d --build
+# On the FastPanel server (/opt/miami-ready, Compose v2 as docker-compose; keep the project name):
+#   docker-compose -p miami-ready -f deploy/docker-compose.yml up -d --build
 services:
   miami-ready:
     build: { context: .., dockerfile: deploy/Dockerfile }
