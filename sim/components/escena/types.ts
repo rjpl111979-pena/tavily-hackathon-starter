@@ -10,6 +10,7 @@ export type RemoteStand = { ref: string; stop: XY; nose_heading_deg: number; add
 export type Poly = { poly: XY[]; center?: XY; name?: string; height_m?: number; mro?: boolean };
 export type Airport = {
   icao: string; name: string; bbox_m: [number, number, number, number]; attribution: string[];
+  origin?: { lat: number; lon: number }; // lat/lon of the ENU origin (x = 0, y = 0)
   runways: Runway[];
   taxiways: { ref: string | null; width_m: number; line: XY[] }[];
   aprons: Poly[]; terminals: Poly[]; hangars: Poly[]; helipads: Poly[];

@@ -10,6 +10,7 @@
     GET|POST /api/storm {"on": true}  → simulated thunderstorm over MIA (marked simulated everywhere)
     GET  /api                    → service status
     GET  /health                 → {"ok": true}
+    GET  /api/air                → real aircraft in the air near MIA (OpenSky ADS-B, cached 90 s)
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
     GET  /alerts                 → live NWS alerts for Miami-Dade (no keys)
     POST /ask/stream {"question": "..."}
@@ -147,6 +148,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, crisis.bus_events(limit))
             if url.path == "/api/oficina/state":
                 return self._send(200, crisis.office(snap))
+            if url.path == "/api/air":
+                from miami_ready import opensky
+
+                snap = MONITOR.state()["snapshot"] if MONITOR else None
+                return self._send(200, opensky.airborne((snap or {}).get("flights")))
             if url.path == "/api/storm":
                 return self._send(200, {"ok": True, **storm.status()})
             if url.path == "/api/intel":

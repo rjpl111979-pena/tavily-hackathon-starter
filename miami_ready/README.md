@@ -137,3 +137,11 @@ Topics and their domains live in [`sources.py`](sources.py): `storms`, `county`,
 
 - WhatsApp alerts by ZIP code, with a human approving each alert before it goes out
 - Map of shelters, outages and road closures
+
+## Aircraft in the air (OpenSky)
+
+```bash
+uv run python -m miami_ready.opensky    # real aircraft within ~40 km of MIA, matched to MIA flights
+```
+
+`GET /api/air` on the dashboard server returns the same list. It comes from [OpenSky Network](https://opensky-network.org) (ADS-B, no key: 400 calls a day, cached 90 s). In the 3D app the "LIVE ADS-B" button draws them at their real position and altitude (gold = matched to a MIA arrival or departure) and "Sky (live)" zooms out to see approaches. Aircraft on the ground are still simulated from the airport's flight display.

@@ -17,8 +17,12 @@ import { loadModelSet, type ModelSet } from "./models";
 import { buildPlans, flightAt, flightStatus, hhmm, parseHHMM, STATUS_COLOR, sunAt, type Plan } from "./sim";
 import { AGENTS, OUTPOSTS, TOPIC_AGENT, type AgentModule, type SceneData, type SceneEvent } from "./types";
 import { VoiceSlot } from "./VoiceSlot";
+import { LiveTraffic, useLiveFeed, type LiveFeed } from "./LiveTraffic";
 import { FLAGSHIP_NAME, FLAGSHIP_TAG, flagshipId } from "./Flagship";
 import "./escena.css";
+
+const MIA_ORIGIN = { lat: 25.7959, lon: -80.287 };
+const MAX_CAM_M = 26000; // far enough to see live traffic on approach (LiveTraffic draws 30 km)
 
 const SPEEDS = [0, 1, 60, 300] as const; // x1 by default: flights are live, so the clock is real time
 const DAY_MIN = 5 * 60, DAY_MAX = 23 * 60 + 59;
@@ -37,6 +41,8 @@ function presets(): Record<string, View> {
     plataforma: { pos: new THREE.Vector3(120, 150, -40), target: new THREE.Vector3(420, 0, -250) },
     pista: { pos: new THREE.Vector3(900, 110, -380), target: new THREE.Vector3(0, 10, -610) },
     aeropuerto: { pos: new THREE.Vector3(0, 2600, 2300), target: new THREE.Vector3(0, 0, -150) },
+    // wide view for the live ADS-B traffic: approaches and departures 20–30 km out
+    cielo: { pos: new THREE.Vector3(-9000, 9000, 15000), target: new THREE.Vector3(0, 300, -500) },
     alto: { pos: occToWorld(-600, 2600, 2400), target: new THREE.Vector3(OCC_POS[0], 0, -OCC_POS[1]) },
   };
 }
@@ -159,7 +165,7 @@ function CameraRig({ view, follow, sim, intro, gates, onUser }: { view: { v: Vie
     if (z) {
       tmp.off.copy(camera.position).sub(c.target).multiplyScalar(1 + z * 1.4 * dt);
       const l = tmp.off.length();
-      if (l > 6 && l < 4000) camera.position.copy(c.target).add(tmp.off);
+      if (l > 6 && l < MAX_CAM_M) camera.position.copy(c.target).add(tmp.off);
     }
     return true;
   };
@@ -200,7 +206,7 @@ function CameraRig({ view, follow, sim, intro, gates, onUser }: { view: { v: Vie
     }
   });
   return <OrbitControls ref={ctl as never} makeDefault enableDamping dampingFactor={0.1} maxPolarAngle={Math.PI * 0.47}
-    minDistance={6} maxDistance={4000} screenSpacePanning={false} zoomToCursor zoomSpeed={1.2} rotateSpeed={0.6} panSpeed={1}
+    minDistance={6} maxDistance={MAX_CAM_M} screenSpacePanning={false} zoomToCursor zoomSpeed={1.2} rotateSpeed={0.6} panSpeed={1}
     mouseButtons={MOUSE} touches={TOUCH}
     onStart={() => { fly.current = null; onUser(); }}
     onChange={() => { if (ctl.current && !fly.current) clampTarget(ctl.current); }} />;
@@ -265,6 +271,10 @@ export default function AirportScene() {
   const [board, setBoard] = useState<string | null>(null);
   const [highlights, setHighlights] = useState<{ planId: string; color: string; module: AgentModule; until: number }[]>([]);
   const [labelRoot, setLabelRoot] = useState<HTMLDivElement | null>(null);
+  // real aircraft in the air (OpenSky ADS-B), drawn on top of the simulated fleet
+  const [liveOn, setLiveOn] = useState(true);
+  const [liveFeed, setLiveFeed] = useState<LiveFeed | null>(null);
+  useLiveFeed(liveOn, setLiveFeed);
   const [dpr, setDpr] = useState<number>(1.5);
   const [fps, setFps] = useState(0);
   const fpsRef = useRef(0);
@@ -450,6 +460,7 @@ export default function AirportScene() {
                 highlights={highlights} onSelect={onSelect} labelRoot={labelRoot} low={low} />
               <Occ bubbles={bubbles} night={Math.max(night, k * 0.5)} low={low} />
               <Outposts bubbles={bubbles} low={low} board={board} labelRoot={labelRoot} />
+              {liveOn && <LiveTraffic feed={liveFeed} origin={data.airport.origin ?? MIA_ORIGIN} labelRoot={labelRoot} />}
               <Links links={highlights} sim={sim} />
               <CameraRig view={view} follow={follow ? selected : null} sim={sim} intro={intro} gates={data.airport.gates} onUser={onUser} />
             </>
@@ -471,6 +482,11 @@ export default function AirportScene() {
               </button>
             ))}
             <button onClick={() => data && jump(parseHHMM(data.clock_start))} title="Back to now">{data?.clock_start ?? "14:30"}</button>
+            <button className={`live-btn${liveOn ? " on" : ""}`} onClick={() => setLiveOn((v) => !v)} aria-pressed={liveOn}
+              title={liveOn ? (liveFeed?.ok ? `${liveFeed.summary ?? ""}${liveFeed.stale ? " (last good data)" : ""} Source: OpenSky Network.` : liveFeed?.texto ?? "Loading…")
+                : "Show real aircraft in the air (OpenSky ADS-B)"}>
+              LIVE ADS-B{liveOn && liveFeed?.ok ? ` · ${liveFeed.aircraft.length}` : ""}
+            </button>
           </div>
           <input className="apt-slider" type="range" min={DAY_MIN} max={DAY_MAX} step={1} value={Math.round(t)}
             onChange={(e) => jump(Number(e.target.value))} aria-label="Time of day" />
@@ -487,8 +503,8 @@ export default function AirportScene() {
           </button>
         )}
         <div className="apt-views">
-          {(["occ", "plataforma", "pista", "aeropuerto"] as const).map((v) => (
-            <button key={v} onClick={() => go(v)}>{({ occ: "Crisis room", plataforma: "Ramp", pista: "Runway", aeropuerto: "Airport" } as const)[v]}</button>
+          {(["occ", "plataforma", "pista", "aeropuerto", "cielo"] as const).map((v) => (
+            <button key={v} onClick={() => go(v)}>{({ occ: "Crisis room", plataforma: "Ramp", pista: "Runway", aeropuerto: "Airport", cielo: "Sky (live)" } as const)[v]}</button>
           ))}
         </div>
 
@@ -571,7 +587,7 @@ export default function AirportScene() {
         Flights: Miami International Airport flight display (live times, gates, status); aircraft types estimated ·
         Map: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, ODbL ·
         Runways: OurAirports (public domain) · Characters: Quaternius (CC0) · Furniture: Kenney (CC0) ·
-        Aircraft movement is simulated on the real 08R/26L and taxiways (no ADS-B) · Crisis room and tower: illustrative location.
+        Ground movement is simulated on the real 08R/26L and taxiways · {liveOn ? <>Aircraft in the air (cyan, gold = MIA flight): real positions from <a href="https://opensky-network.org" target="_blank" rel="noreferrer">OpenSky Network</a> (ADS-B), shown in real time ·</> : null} Crisis room and tower: illustrative location.
       </footer>
     </div>
   );

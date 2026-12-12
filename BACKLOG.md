@@ -15,7 +15,7 @@
 |---|---|---|---|
 | E0 · Setup y llaves | 4 | 5 | 🟡 |
 | E1 · Núcleo del agente | 7 | 9 | 🟡 |
-| E2 · Fuentes oficiales | 5 | 8 | 🟡 |
+| E2 · Fuentes oficiales | 6 | 9 | 🟡 |
 | E3 · Monitor y alertas | 2 | 6 | 🟡 |
 | E4 · Interfaz web y mapa | 5 | 6 | 🟡 |
 | E5 · Canales (WhatsApp / voz) | 0 | 4 | ⚪ |
@@ -61,6 +61,7 @@
 | F-06 | Cortes de luz FPL: buscar feed o mapa con datos por ZIP | P1 | [ ] | Si no hay API, Tavily extract del mapa |
 | F-07 | Zonas de evacuación por dirección/ZIP (Miami-Dade GIS) | P1 | [ ] | Muy fuerte para la demo |
 | F-08 | Cierres de vías: FL511 / FDOT incidentes | P2 | [ ] | |
+| F-09 | Aviones reales en el aire cerca de MIA (OpenSky ADS-B, sin llave, 400 consultas/día, caché 90 s) | P1 | [x] | `opensky.py`, `GET /api/air`; capa "LIVE ADS-B" y vista "Sky (live)" en el 3D |
 
 ## E3 · Monitor y alertas
 
@@ -163,3 +164,4 @@
 | 2026-12-12 | Llave de Tavily OK. Prueba de humo y 3 preguntas de demo (EN/ES/HT) funcionando con datos reales: retrasos en MIA y cierres de vías por la cumbre del G20 (14–15 dic, Doral) |
 | 2026-12-12 | Servidor MCP (`miami_ready/mcp_server.py`, stdio + HTTP con token) para conectar otros agentes; 8 herramientas, probado en vivo |
 | 2026-12-12 | Se borró la web FastAPI duplicada; sus mejoras (pasos en vivo, páginas leídas, formato, ejemplos EN/ES/HT) pasaron al tablero de :8787. Backlog al día con lo construido en paralelo |
+| 2026-12-12 | OpenSky: ~50 aviones reales en el aire alrededor de MIA, ~10 cruzados con su vuelo del aeropuerto; en el 3D en celeste/dorado con vista "Sky (live)" |

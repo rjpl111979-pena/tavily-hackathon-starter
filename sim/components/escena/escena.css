@@ -118,3 +118,10 @@
   border: 1px solid rgba(255, 176, 0, 0.5); border-radius: 4px; padding: 6px 10px; cursor: pointer; white-space: normal; text-align: center; }
 .apt-navhelp .mob { display: none; }
 @media (hover: none), (max-width: 640px) { .apt-navhelp .desk { display: none; } .apt-navhelp .mob { display: inline; } }
+
+/* live ADS-B layer (OpenSky) */
+.ac-label.live { color: #bfefff; pointer-events: auto; cursor: help; }
+.ac-label.live::before { background: #35d0ff; box-shadow: 0 0 0 2px rgba(53, 208, 255, 0.25); }
+.ac-label.live.mia { color: #ffe7a8; }
+.ac-label.live.mia::before { background: #ffd166; box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.25); }
+.apt button.live-btn.on { background: #35d0ff; border-color: #35d0ff; color: #001018; }
