@@ -17,6 +17,7 @@ dependencies = [
     "ipykernel>=6.29",
     "mcp>=1.9",
     "fastapi>=0.168.0",
+    "langchain-anthropic>=1.7.12",
 ]
 
 [tool.uv]
