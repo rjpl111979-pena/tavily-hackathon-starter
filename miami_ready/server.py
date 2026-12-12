@@ -7,6 +7,8 @@
     GET  /sim/aeropuerto/        → 3D MIA simulation (sim/, adapted from SkyAI) · /sim/oficina/ → crisis office
     GET  /api/scene/mia · /api/scene/events · /api/oficina/state · POST /api/oficina/inbox/confirm
     GET|POST /api/storm {"on": true}  → simulated thunderstorm over MIA (marked simulated everywhere)
+    POST /webhook/whatsapp       → incoming WhatsApp messages from LoroAPI; Rolando answers them (miami_ready/chat.py)
+                                   (?token=WHATSAPP_WEBHOOK_TOKEN if set)
     GET  /api                    → service status
     GET  /health                 → {"ok": true}
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
@@ -30,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dotenv import find_dotenv, load_dotenv
 
-from miami_ready import crisis, live, storm
+from miami_ready import chat, crisis, live, storm
 from miami_ready.monitor import Monitor, tavily_if_configured
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -152,6 +154,18 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
 
     def do_POST(self):
+        url = urlparse(self.path)
+        if url.path == "/webhook/whatsapp":
+            token = os.getenv("WHATSAPP_WEBHOOK_TOKEN")
+            if token and (parse_qs(url.query).get("token") or [""])[0] != token:
+                return self._send(403, {"ok": False, "texto": "Bad webhook token."})
+            try:
+                body = self._json_body()
+            except json.JSONDecodeError:
+                return self._send(400, {"ok": False, "texto": "Body must be JSON."})
+            crisis.whatsapp_incoming(body)
+            chat.handle_async(body)  # Rolando answers in the background
+            return self._send(200, {"ok": True})
         if self.path == "/api/storm":
             on = bool(self._json_body().get("on"))
             st = storm.start() if on else storm.stop()

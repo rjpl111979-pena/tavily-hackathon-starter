@@ -118,24 +118,33 @@ def ask(
     client: Anthropic | None = None,
     tavily: TavilyClient | None = None,
     on_tool=None,
+    history: list[dict] | None = None,
+    style: str = "",
 ) -> Answer:
-    """Answer one question. `on_tool(name, args, result)` is called after each tool, for logging or UIs."""
+    """Answer one question. `on_tool(name, args, result)` is called after each tool, for logging or UIs.
+
+    `history`: earlier turns of the same conversation, as [{"role": "user"|"assistant", "content": "text"}].
+    `style`: extra instructions appended to the system prompt (e.g. how to format for WhatsApp).
+    """
     client = client or Anthropic()
     tavily = tavily or TavilyClient()
-    system = SYSTEM_PROMPT.format(today=time.strftime("%Y-%m-%d %H:%M %Z"))
-    messages: list = [{"role": "user", "content": question}]
+    system = SYSTEM_PROMPT.format(today=time.strftime("%Y-%m-%d %H:%M %Z")) + (f"\n{style.strip()}\n" if style else "")
+    messages: list = [*(history or []), {"role": "user", "content": question}]
     calls: list[dict] = []
     started = time.time()
     text = ""
 
     for turn in range(max_turns):
-        use_tools = turn < max_turns - 1
+        # Same tools on every turn (changing them mid-conversation breaks the model's earlier thinking);
+        # on the last turn tool calls are forbidden so Claude writes the answer.
+        last = {"tool_choice": {"type": "none"}} if turn == max_turns - 1 else {}
         response = client.messages.create(
             model=model,
-            max_tokens=4096,
+            max_tokens=16000,  # thinking counts against this too
             system=system,
             messages=messages,
-            **({"tools": TOOLS} if use_tools else {}),
+            tools=TOOLS,
+            **last,
         )
         messages.append({"role": "assistant", "content": response.content})
         tool_uses = [b for b in response.content if b.type == "tool_use"]
@@ -145,14 +154,16 @@ def ask(
 
         results = []
         for block in tool_uses:
+            failed = False
             try:
                 result = run_tool(tavily, block.name, block.input)
             except Exception as exc:  # a failed source should not kill the answer
-                result = {"error": f"{type(exc).__name__}: {exc}"}
+                result, failed = {"error": f"{type(exc).__name__}: {exc}"}, True
             calls.append({"name": block.name, "args": block.input})
             if on_tool:
                 on_tool(block.name, block.input, result)
-            results.append({"type": "tool_result", "tool_use_id": block.id, "content": _clip(result)})
+            results.append({"type": "tool_result", "tool_use_id": block.id, "content": _clip(result),
+                            **({"is_error": True} if failed else {})})
         messages.append({"role": "user", "content": results})
 
     return Answer(text=text, tool_calls=calls, seconds=time.time() - started)

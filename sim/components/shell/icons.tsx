@@ -19,6 +19,7 @@ const P: Record<string, ReactNode> = {
   revenue: <><path d="M3 3v18h18" /><path d="m7 15 4-4 3 3 6-7" /><path d="M16 7h4v4" /></>,
   despacho: <><path d="M12 4v16M8 20h8" /><path d="M5 7h14" /><path d="m5 7-2.5 6a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z" /></>,
   web: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
+  rolando: <><path d="M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3z" /><path d="M9 9.5c.3 2.2 2.3 4.4 5.5 5.2l1-1.2-1.8-1-.8.8c-1-.4-2-1.4-2.4-2.4l.8-.8-1-1.8z" /></>,
   occ: <><path d="M3.5 14v-2a8.5 8.5 0 0 1 17 0v2" /><path d="M20.5 15.5a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3.5 15.5a2 2 0 0 0 2 2h1v-6h-1a2 2 0 0 0-2 2zM18.5 17.5c0 2-2 3.5-5 3.5" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   cerrar: <path d="M6 6l12 12M18 6 6 18" />,

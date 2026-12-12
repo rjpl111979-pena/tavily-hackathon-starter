@@ -3,8 +3,9 @@
 Twelve agents and a chief (Jarvis) watch the monitor's snapshot. When something needs action they
 PROPOSE it (a passenger notice, a WhatsApp alert to residents, a ramp safety call...) and a person approves
 it in the office inbox; nothing goes out on its own. Approving records the action on the event bus, which
-the 3D scene and the office show. Sending to real channels (WhatsApp, the airport website) is not wired:
-approvals are recorded and shown, and say so.
+the 3D scene and the office show. ROLANDO keeps everyone up to date on WhatsApp: when something new happens he
+drafts a situation update, and once it is approved he sends it (and every approved ALERTS message) through
+miami_ready/whatsapp.py. Without WhatsApp credentials those sends are dry runs, and the office says so.
 
     scene(snapshot)            → GET /api/scene/mia      (SceneData contract of sim/components/escena/types.ts)
     bus_events(limit)          → GET /api/scene/events
@@ -15,6 +16,7 @@ approvals are recorded and shown, and say so.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections import deque
@@ -22,7 +24,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from miami_ready import storm
+from miami_ready import storm, whatsapp
 from miami_ready.flights import MIAMI_TZ
 
 AIRPORT_FILE = Path(__file__).resolve().parent / "data" / "airport_MIA.json"
@@ -41,6 +43,8 @@ AGENTS = [
     ("carga", "CARGO", "Cargo ramp", "Perishable and time-critical cargo held by the stop"),
     ("web", "NOTICES", "Passenger notices", "Drafts the notice shown on the airport screens; you approve it"),
     ("pasajeros", "PASSENGERS", "Arrivals and info desk", "What passengers should do: rebooking, ground transport, hotels"),
+    ("rolando", "ROLANDO · WHATSAPP", "Keeps the whole team up to date on WhatsApp",
+     "Everything in the room: FAA, weather, flights and approved actions; you OK each message before it goes out"),
 ]
 LABEL = {m: label for m, label, _, _ in AGENTS}
 
@@ -48,7 +52,9 @@ _lock = threading.Lock()
 BUS: deque[dict] = deque(maxlen=300)      # {id, ts, t, topic, module, source, payload}
 APPROVED: dict[str, dict] = {}            # inbox id → what was approved
 NOTICES: list[dict] = []                  # published passenger notices (shown on the scene's public screen)
+SENT: list[dict] = []                     # WhatsApp messages ROLANDO sent (or dry-ran)
 _seq = [0]
+_rolando_seen = [0]                       # last bus seq already covered by a WhatsApp update
 
 SOURCE_TOPIC = {"FAA": ("faa", "faa.status"), "NWS": ("clima", "clima.alert"), "DEMO": ("faa", "faa.demo")}
 
@@ -60,7 +66,7 @@ def _now() -> datetime:
 def publish(module: str, topic: str, payload: dict, source: str = "miami-ready") -> dict:
     with _lock:
         _seq[0] += 1
-        ev = {"id": f"mr-{_seq[0]}", "ts": _now().isoformat(timespec="seconds"), "t": time.time(),
+        ev = {"id": f"mr-{_seq[0]}", "seq": _seq[0], "ts": _now().isoformat(timespec="seconds"), "t": time.time(),
               "topic": topic, "module": module, "source": source, "payload": payload}
         BUS.append(ev)
     return ev
@@ -81,7 +87,7 @@ def on_monitor_event(e: dict) -> None:
 
 def bus_events(limit: int = 15) -> list[dict]:
     with _lock:
-        return [{k: v for k, v in ev.items() if k != "t"} for ev in list(BUS)[-limit:]][::-1]
+        return [{k: v for k, v in ev.items() if k not in ("t", "seq")} for ev in list(BUS)[-limit:]][::-1]
 
 
 # ---------- proposals (inbox) ----------
@@ -132,7 +138,91 @@ def proposals(snap: dict | None) -> list[dict]:
         word = "cancelled" if f["state"] == "CANCELLED" else f"{f['delay_min'] // 60}h{f['delay_min'] % 60:02d} late"
         add("vuelos", f"pax-{f['flight']}-{f['scheduled']}", f"Notify passengers of {f['flight']} to {f['city'].title()} ({word})",
             f"Gate {f.get('gate') or '—'} · rebooking options and meal vouchers per the airline's policy.", "FLIGHTS · from airport display")
+    news = _rolando_news()
+    if news:
+        add("rolando", f"wa-update-{news[-1]['seq']}", f"Send WhatsApp update to {_audience()}",
+            rolando_message(snap, news), "ROLANDO · from everything in the room")
     return [p for p in out if p["id"] not in APPROVED]
+
+
+# ---------- ROLANDO: WhatsApp updates ----------
+
+STATUS_ES = {"ON TIME": "operando normal", "GROUND STOP": "parada en tierra", "GROUND DELAY": "programa de demoras en tierra",
+             "DELAYED": "con demoras", "CLOSED": "cerrado"}
+
+
+def _audience() -> str:
+    n = len(whatsapp.recipients())
+    return f"{n} contact{'s' if n != 1 else ''}" if n else "the team (no numbers set yet)"
+
+
+def _rolando_news() -> list[dict]:
+    """Bus events since the last WhatsApp update, minus ROLANDO's own and alerts he already sent."""
+    with _lock:
+        return [e for e in BUS if e["seq"] > _rolando_seen[0] and e["module"] != "rolando"
+                and e["topic"] != "alertas.approved"]
+
+
+def rolando_message(snap: dict | None, news: list[dict]) -> str:
+    """Situation update for WhatsApp: airport, flights, weather, then what changed. Spanish unless ROLANDO_LANG=en."""
+    en = os.getenv("ROLANDO_LANG", "es").lower().startswith("en")
+    snap = snap or {}
+    mia = (snap.get("airports") or {}).get("MIA") or {}
+    status = mia.get("status", "ON TIME")
+    st = snap.get("storm") or {}
+    alerts = snap.get("alerts") or []
+    severe = [a for a in alerts if (a.get("severity") or "").lower() in ("severe", "extreme")]
+    fl = snap.get("flights") or {}
+    deps = (fl.get("departures") or {}).get("summary") or {}
+    arrs = (fl.get("arrivals") or {}).get("summary") or {}
+    light = "🔴" if status == "GROUND STOP" or severe else "🟡" if status != "ON TIME" or alerts else "🟢"
+    sim = (" (SIMULATED)" if en else " (SIMULADO)") if snap.get("simulated") else ""
+    until = (f" until {st['to']}" if en else f" hasta {st['to']}") if st.get("to") and status != "ON TIME" else ""
+    lines = [f"{light} *Miami Ready · {'Update' if en else 'Actualización'} {_now().strftime('%H:%M')}*{sim}",
+             f"✈️ MIA: {status.lower() if en else STATUS_ES.get(status, status.lower())}{until} (FAA)"]
+    if fl:
+        cancelled = deps.get("cancelled", 0) + arrs.get("cancelled", 0)
+        lines.append(f"🛫 Next 3 h: {deps.get('delayed', 0)} departures and {arrs.get('delayed', 0)} arrivals delayed, "
+                     f"{cancelled} cancelled" if en else
+                     f"🛫 Próximas 3 h: {deps.get('delayed', 0)} salidas y {arrs.get('delayed', 0)} llegadas demoradas, "
+                     f"{cancelled} canceladas")
+    if alerts:
+        names = ", ".join(dict.fromkeys(a.get("event", "") for a in alerts if a.get("event")))[:160]
+        lines.append(f"🌩️ {'NWS alerts' if en else 'Alertas NWS'}: {names}")
+    lines.append("")
+    lines.append("*What changed:*" if en else "*Novedades:*")
+    # FAA, weather and approved actions first; flight-by-flight changes fill the rest and are counted.
+    main = [e for e in news if e["module"] != "vuelos"][-5:]
+    flights = [e for e in news if e["module"] == "vuelos"]
+    shown = main + flights[-max(0, 6 - len(main)):] if len(main) < 6 else main
+    for e in shown:
+        p = e.get("payload") or {}
+        who = LABEL.get(e["module"], e["module"]).split(" · ")[0]
+        lines.append(f"• {who}: {str(p.get('title') or e['topic'])[:140]}")
+    more = len(flights) - sum(1 for e in shown if e["module"] == "vuelos")
+    if more > 0:
+        lines.append(f"• +{more} more flight changes" if en else f"• +{more} cambios más de vuelos")
+    lines.append("")
+    lines.append("Sources: FAA, NWS, MIA flight display. — Rolando, Miami Ready crisis office" if en else
+                 "Fuentes: FAA, NWS, pantallas de MIA. — Rolando, sala de crisis Miami Ready")
+    return "\n".join(lines)
+
+
+def whatsapp_incoming(body: dict) -> dict:
+    """A message someone sent back to Rolando's WhatsApp (LoroAPI webhook). Shown in the office, not re-broadcast."""
+    msg = whatsapp.parse_incoming(body)
+    sender = "".join(ch for ch in str(msg.get("from") or "") if ch.isdigit()) or "unknown"
+    text = (msg.get("text") or "").strip() or f"[{msg.get('messageType') or 'media'}]"
+    publish("rolando", "rolando.reply", {"title": f"WhatsApp from +{sender}: {text[:140]}"}, source="whatsapp")
+    return {"ok": True}
+
+
+def _rolando_send(text: str, title: str) -> dict:
+    res = whatsapp.send(text)
+    SENT.append({"id": f"wa-{len(SENT) + 1}", "title": title + ("" if not res["dry_run"] else " (dry run)"),
+                 "at": _now().strftime("%H:%M"), "severity": "info" if res["sent"] else "warning"})
+    publish("rolando", "rolando.whatsapp", {"title": f"WhatsApp: {title}. {res['note']}"})
+    return res
 
 
 def confirm(module: str, pid: str, snap: dict | None) -> dict:
@@ -145,10 +235,19 @@ def confirm(module: str, pid: str, snap: dict | None) -> dict:
                   "severity": "warning"}
         NOTICES.append(notice)
         publish("web", "web.notice_published", {"title": notice["title"], "title_es": notice["title"]})
+    elif module == "rolando":
+        _rolando_seen[0] = int(pid.rsplit("-", 1)[1])
+        res = _rolando_send(item["detail"], "situation update")
+        return {"ok": True, "module": module, "id": pid, "whatsapp": res, "texto": f"Rolando: {res['note']}"}
     else:
         publish(module, f"{module}.approved", {"title": f"Approved: {item['title']}"})
+    if module == "alertas":  # an approved alert goes out on WhatsApp through ROLANDO
+        title = item["title"].replace("Send WhatsApp alert to MIA travelers who subscribed", "MIA travel alert") \
+                             .replace("Send WhatsApp alert: ", "")
+        res = _rolando_send(f"⚠️ *Miami Ready · {title}*\n{item['detail']}", title)
+        return {"ok": True, "module": module, "id": pid, "whatsapp": res, "texto": f"Approved. Rolando: {res['note']}"}
     return {"ok": True, "module": module, "id": pid,
-            "texto": "Approved and recorded. Real sending (WhatsApp, airport screens) is not connected in this demo."}
+            "texto": "Approved and recorded. Real sending to the airport screens is not connected in this demo."}
 
 
 # ---------- office state ----------
@@ -169,6 +268,8 @@ def office(snap: dict | None) -> dict:
                  "loaded": True, "error": None}
         if module == "web" and NOTICES:
             agent.update(live=NOTICES[-3:][::-1], live_count=len(NOTICES), live_label="on airport screens")
+        if module == "rolando":
+            agent.update(live=SENT[-3:][::-1], live_count=len(SENT), live_label="sent on WhatsApp")
         agents.append(agent)
     return {"now": _now().isoformat(timespec="seconds"), "demo": bool(snap and snap.get("simulated")), "agents": agents,
             "inbox": inbox, "events": [_ofi_event(e) for e in evs[-25:][::-1]],
