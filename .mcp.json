@@ -3,6 +3,11 @@
     "tavily": {
       "type": "http",
       "url": "https://mcp.tavily.com/mcp"
+    },
+    "miami-ready": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "python", "-m", "miami_ready.mcp_server"]
     }
   }
 }

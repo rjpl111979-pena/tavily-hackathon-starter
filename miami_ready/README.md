@@ -45,6 +45,59 @@ uv run python -m miami_ready.server     # http://localhost:8787
 
 Jarvis calls these endpoints through its `miami_ready` client tool (actions `aeropuerto`, `alertas`, `preguntar`). The server binds to localhost only and allows CORS, so the Jarvis page on `:8000` can reach it.
 
+## MCP server (connect other agents)
+
+`mcp_server.py` exposes Miami Ready over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP client (Claude Code, Claude Desktop, Cursor, LangChain, your own agent) can use the same official sources.
+
+| Tool | What it does | Needs |
+|---|---|---|
+| `airport_status` | FAA delays, ground stops, closures at MIA/FLL/PBI, plus a board and a spoken sentence | nothing |
+| `weather_alerts` | NWS alerts for Miami-Dade | nothing |
+| `mia_weather` | Current weather at MIA (KMIA) | nothing |
+| `mia_flights` | MIA departures/arrivals; filter by flight or by delayed/cancelled | nothing |
+| `situation` | All of the above in one call | nothing |
+| `search_official` | Tavily search restricted to official domains by topic | `TAVILY_API_KEY` |
+| `read_page` | Tavily extract of up to 5 URLs | `TAVILY_API_KEY` |
+| `ask_miami_ready` | The full agent: finished, cited answer (EN/ES/HT); `voice` for spoken style | both keys |
+
+Also a resource `miami://sources` (topics → domains) and a prompt `miami_briefing`.
+
+**Local agents (stdio).** Claude Code picks it up from the repo's `.mcp.json`. For another client:
+
+```json
+{
+  "mcpServers": {
+    "miami-ready": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/tavily-hackathon-starter", "run", "python", "-m", "miami_ready.mcp_server"]
+    }
+  }
+}
+```
+
+Or: `claude mcp add miami-ready -- uv --directory /path/to/tavily-hackathon-starter run python -m miami_ready.mcp_server`
+
+**Remote agents (Streamable HTTP).**
+
+```bash
+uv run python -m miami_ready.mcp_server --http                     # http://127.0.0.1:8788/mcp
+uv run python -m miami_ready.mcp_server --http --host 0.0.0.0      # needs MIAMI_READY_MCP_TOKEN in .env
+```
+
+Clients send `Authorization: Bearer <MIAMI_READY_MCP_TOKEN>`:
+
+```bash
+claude mcp add --transport http miami-ready https://your-host/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+From Python:
+
+```python
+from mcp import Client
+async with Client("http://127.0.0.1:8788/mcp") as c:
+    print(await c.call_tool("airport_status", {}))
+```
+
 ## How it works
 
 Claude runs a tool loop (same pattern as `quickstart/claude.py`) with four tools:
@@ -65,6 +118,7 @@ Topics and their domains live in [`sources.py`](sources.py): `storms`, `county`,
 - `agent.py`: the Claude + Tavily loop; `ask(question)` returns text and the tool calls it made
 - `__main__.py`: command line
 - `server.py`: HTTP server: dashboard, monitor API, voice endpoints
+- `mcp_server.py`: MCP server (stdio and Streamable HTTP) so other agents can use Miami Ready
 - `monitor.py`: snapshots + diff → change events (`on_event` callbacks for alert channels)
 - `flights.py`: MIA departures and arrivals from WebFIDS
 - `web/`: dashboard (HTML, CSS, JS, no build step)
