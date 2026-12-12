@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Miami Ready · Atención por voz</title>
+  <meta name="description" content="Habla con Miami Ready: aeropuerto de Miami, vuelos, tormentas y emergencias en Miami-Dade, en español o inglés.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090c15'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='13' font-weight='700' fill='%23f1d99c' text-anchor='middle'%3EMIA%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500&family=Instrument+Serif:ital@1&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/web/styles.css">
+  <link rel="stylesheet" href="/web/voz.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <span class="voz-logo">MIAMI READY</span>
+      <span class="sub">Atención al cliente · <em>por voz</em></span>
+    </div>
+    <nav class="vistas" aria-label="Vistas">
+      <a href="/">Panel en vivo</a>
+      <a href="/sim/aeropuerto/">MIA 3D</a>
+    </nav>
+  </header>
+
+  <main class="voz">
+    <section class="voz-centro panel" aria-labelledby="voz-tit">
+      <p class="eti">Aeropuerto de Miami · tormentas · emergencias</p>
+      <h1 id="voz-tit">¿En qué te <em>ayudamos</em>?</h1>
+      <p class="voz-ayuda">Pulsa el botón y habla en español o en inglés. Puedes preguntar por un vuelo, si hay retrasos en MIA,
+        alertas de tormenta, refugios abiertos o cortes de luz.</p>
+
+      <button type="button" class="voz-boton" id="boton" aria-describedby="estado">
+        <span class="voz-anillo" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+        <span id="boton-texto">Hablar</span>
+      </button>
+      <p class="voz-estado" id="estado" role="status" aria-live="polite">Listo para empezar</p>
+      <p class="voz-aviso">Usa tu micrófono. En una emergencia con peligro para la vida, llama al <strong>911</strong>.</p>
+    </section>
+
+    <section class="voz-lado">
+      <article class="panel" aria-labelledby="conv-tit">
+        <p class="eti" id="conv-tit">Conversación</p>
+        <ol class="voz-chat" id="chat" aria-live="polite"><li class="vacio">Aquí verás lo que dices y lo que responde el agente.</li></ol>
+      </article>
+      <article class="panel" aria-labelledby="fuentes-tit">
+        <p class="eti" id="fuentes-tit">Consultas a fuentes oficiales</p>
+        <ol class="voz-herr" id="herr"><li class="vacio">Todavía ninguna.</li></ol>
+      </article>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@elevenlabs/client@1.42.0/dist/lib.iife.js"
+          integrity="sha384-zB/yCzBxNaHmeWAckZxx5BUKv83lnrK9mJYLxELSUD6miOUFIBwp0M5NO3jfvd3k" crossorigin="anonymous"></script>
+  <script src="/web/voz.js"></script>
+</body>
+</html>

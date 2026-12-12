@@ -14,6 +14,8 @@ const nextConfig = {
       return { beforeFiles: [
         { source: "/api/:path*", destination: `${api}/api/:path*`, basePath: false },
         { source: "/escena/:path*", destination: `${api}/escena/:path*`, basePath: false },
+        ...["/voz", "/web/:path*", "/airport", "/alerts", "/ask"].map((source) =>
+          ({ source, destination: `${api}${source}`, basePath: false })),
       ] };
     },
   }),
