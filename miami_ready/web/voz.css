@@ -1,0 +1,48 @@
+/* Voice customer-service page. Uses the dashboard tokens from styles.css. */
+.voz-logo { font: 500 14px var(--display); letter-spacing: 0.08em; color: var(--oro-2); }
+.voz { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 20px; padding: 28px; max-width: 1200px; margin: 0 auto; }
+.voz-centro { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 40px 28px; }
+.voz-centro h1 { margin: 0 0 12px; font: 300 clamp(28px, 4vw, 40px)/1.15 var(--display); }
+.voz-ayuda { max-width: 44ch; margin: 0 0 32px; color: var(--texto-2); }
+.voz-aviso { margin: 28px 0 0; font-size: 13px; color: var(--texto-3); }
+.voz-aviso strong { color: var(--texto); }
+
+.voz-boton { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  width: 168px; height: 168px; border-radius: 50%; border: 1px solid rgba(217, 184, 106, 0.45); cursor: pointer;
+  background: radial-gradient(circle at 50% 35%, #1a1d29, #0b0f1a 70%); color: var(--oro-2); font: 500 13px var(--mono);
+  letter-spacing: 0.16em; text-transform: uppercase; transition: border-color 0.2s, transform 0.2s; }
+.voz-boton svg { width: 44px; height: 44px; fill: currentColor; }
+.voz-boton:hover:not(:disabled) { border-color: var(--oro); transform: scale(1.02); }
+.voz-boton:focus-visible { outline: 2px solid var(--ia); outline-offset: 6px; }
+.voz-boton:disabled { opacity: 0.55; cursor: wait; }
+.voz-boton[aria-pressed="true"] { color: var(--texto); border-color: var(--bad); }
+.voz-anillo { position: absolute; inset: -10px; border-radius: 50%; border: 2px solid transparent; pointer-events: none; }
+[data-modo="escuchando"] .voz-anillo { border-color: rgba(53, 208, 255, 0.55); animation: latido 1.8s ease-in-out infinite; }
+[data-modo="hablando"] .voz-anillo { border-color: rgba(217, 184, 106, 0.7); animation: latido 0.9s ease-in-out infinite; }
+[data-modo="conectando"] .voz-anillo { border-color: rgba(238, 241, 248, 0.25); border-top-color: var(--oro); animation: giro 1s linear infinite; }
+@keyframes latido { 50% { transform: scale(1.06); opacity: 0.55; } }
+@keyframes giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .voz-anillo { animation: none !important; } }
+
+.voz-estado { min-height: 1.5em; margin: 22px 0 0; font: 13px var(--mono); color: var(--texto-2); }
+[data-modo="error"] .voz-estado { color: var(--bad); }
+
+.voz-lado { display: grid; grid-template-rows: 1fr auto; gap: 20px; min-height: 0; }
+.voz-chat, .voz-herr { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.voz-chat { max-height: 52vh; }
+.voz-herr { max-height: 22vh; gap: 6px; }
+.vacio { color: var(--texto-3); font-size: 14px; }
+.voz-chat li.yo, .voz-chat li.agente { max-width: 85%; padding: 10px 14px; border-radius: 14px; font-size: 15px; }
+.voz-chat li.yo { align-self: flex-end; background: rgba(53, 208, 255, 0.1); border: 1px solid rgba(53, 208, 255, 0.25); }
+.voz-chat li.agente { align-self: flex-start; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--borde); }
+.herr-item { font: 12px var(--mono); color: var(--texto-2); padding-left: 18px; position: relative; }
+.herr-item::before { content: ""; position: absolute; left: 0; top: 0.45em; width: 8px; height: 8px; border-radius: 50%; background: var(--texto-3); }
+.herr-item.ok::before { background: var(--ok); }
+.herr-item.error { color: var(--bad); }
+.herr-item.error::before { background: var(--bad); }
+.herr-item.cargando::before { background: var(--warn); }
+
+@media (max-width: 820px) {
+  .voz { grid-template-columns: 1fr; padding: 16px; }
+  .barra .vistas { display: none; }
+}

@@ -9,6 +9,10 @@
     GET|POST /api/storm {"on": true}  → simulated thunderstorm over MIA (marked simulated everywhere)
     GET  /api                    → service status
     GET  /health                 → {"ok": true}
+    GET  /voz                    → voice customer-service page (ElevenLabs agent, see voice.py)
+    GET  /api/voz/token          → short-lived ElevenLabs conversation token for that page
+    GET  /api/voz/vuelos?tipo=salidas|llegadas|ambos&numero_vuelo=AA1028&solo_problemas=1
+                                 → MIA flights trimmed for the voice agent
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
     GET  /alerts                 → live NWS alerts for Miami-Dade (no keys)
     POST /ask {"question": "...", "voice": true}
@@ -30,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dotenv import find_dotenv, load_dotenv
 
-from miami_ready import crisis, live, storm
+from miami_ready import crisis, live, monitor, storm, voice
 from miami_ready.monitor import Monitor, tavily_if_configured
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -68,6 +72,28 @@ def voice_airport_text(status: dict) -> str:
             parts.append(f"a {kind}" + (f" because of {reason}" if reason else "")
                          + (f" until {e['End_Time']}" if e.get("End_Time") else ""))
     return prefix + "According to the FAA, Miami International has " + "; ".join(parts) + "."
+
+
+FLIGHT_FIELDS = ("flight", "airline", "city", "scheduled", "status", "state", "delay_min", "terminal", "gate")
+
+
+def voice_flights(data: dict, tipo: str = "ambos", numero: str = "", solo_problemas: bool = False, limit: int = 8) -> dict:
+    """MIA flights cut down to what a voice agent can read out: a summary plus a few matching flights."""
+    kinds = {"salidas": ["departures"], "llegadas": ["arrivals"]}.get(tipo, ["departures", "arrivals"])
+    needle = numero.replace(" ", "").upper()
+    out: dict = {"fuente": "Panel oficial de vuelos del aeropuerto de Miami (MIA)", "hora": "hora local de Miami"}
+    for k in kinds:
+        rows = data[k]["flights"]
+        if needle:
+            rows = [f for f in rows if needle in f["flight"].replace(" ", "").upper()]
+        if solo_problemas:
+            rows = [f for f in rows if f["state"] in ("DELAYED", "CANCELLED")]
+        summary = {s: data[k]["summary"][s] for s in ("window_hours", "scheduled", "delayed", "cancelled", "on_time")}
+        out[k] = {"resumen_proximas_horas": summary, "coincidencias": len(rows),
+                  "vuelos": [{f_: r.get(f_) for f_ in FLIGHT_FIELDS} for r in rows[:limit]]}
+    if needle and not any(out[k]["coincidencias"] for k in kinds):
+        out["nota"] = f"No hay ningún vuelo {numero} en el panel de hoy de MIA."
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -139,6 +165,19 @@ class Handler(BaseHTTPRequestHandler):
                 })
             if url.path == "/health":
                 return self._send(200, {"ok": True})
+            if url.path in ("/voz", "/voz/"):
+                return self._file("voz.html")
+            if url.path == "/api/voz/token":
+                try:
+                    return self._send(200, {"ok": True, "token": voice.conversation_token()})
+                except voice.ElevenLabsError as exc:
+                    print(f"[voz] {exc}")
+                    return self._send(503, {"ok": False, "texto": "The voice agent is not configured yet."})
+            if url.path == "/api/voz/vuelos":
+                q = {k: v[0] for k, v in parse_qs(url.query).items()}
+                return self._send(200, {"ok": True, **voice_flights(
+                    monitor._flights_cached(), q.get("tipo", "ambos"), q.get("numero_vuelo", "")[:12],
+                    q.get("solo_problemas", "") in ("1", "true"))})
             if url.path == "/airport":
                 status = live.airport_status()
                 return self._send(200, {"ok": True, "texto": voice_airport_text(status), **status})
