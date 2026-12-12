@@ -1,8 +1,22 @@
 # Run from the repo root: docker compose -f deploy/docker-compose.yml up -d --build
+# On the FastPanel server (/opt/miami-ready, Compose v2 as docker-compose; keep the project name):
+#   docker-compose -p miami-ready -f deploy/docker-compose.yml up -d --build
 services:
   miami-ready:
     build: { context: .., dockerfile: deploy/Dockerfile }
     env_file: ../.env
     ports: ["127.0.0.1:2570:8787"]
     volumes: ["../var:/app/var"]
+    restart: unless-stopped
+
+  # MCP server for other agents, at https://<host>/mcp. Needs MIAMI_READY_MCP_TOKEN in .env.
+  # It reads the shared state (monitor, storm, crisis office) from the miami-ready service.
+  miami-ready-mcp:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: ["python", "-m", "miami_ready.mcp_server", "--http", "--host", "0.0.0.0", "--port", "8788"]
+    env_file: ../.env
+    environment:
+      MIAMI_READY_URL: http://miami-ready:8787
+    ports: ["127.0.0.1:2571:8788"]
+    depends_on: [miami-ready]
     restart: unless-stopped

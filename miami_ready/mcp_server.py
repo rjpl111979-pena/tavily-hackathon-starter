@@ -11,13 +11,25 @@ Always set it before binding to anything other than 127.0.0.1.
 Tools that need no API key: airport_status, weather_alerts, mia_weather, mia_flights, situation.
 Tools that need TAVILY_API_KEY: search_official, read_page.
 Tool that needs ANTHROPIC_API_KEY + TAVILY_API_KEY: ask_miami_ready (the full cited agent).
+
+Tools that share state with the running Miami Ready server (miami_ready/server.py), so an agent
+sees exactly what the dashboard, the 3D scene and the crisis office show:
+changes_since, crisis_office, crisis_events, mia_scene, storm_simulation, approve_proposal.
+They call MIAMI_READY_URL (default http://127.0.0.1:8787). `situation` also prefers the server,
+and falls back to reading the feeds directly if it is not running.
+
+approve_proposal is off unless MIAMI_READY_MCP_ALLOW_APPROVE=1: approvals are the human check
+of the crisis office, so an agent may only approve where a person turned that on.
 """
 
 from __future__ import annotations
 
 import argparse
 import hmac
+import json
 import os
+import urllib.error
+import urllib.request
 from typing import Literal
 
 import anyio
@@ -34,12 +46,13 @@ load_dotenv(find_dotenv())
 
 Topic = Literal["storms", "county", "shelters", "outages", "roads", "airport", "help"]
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
+CONTROL = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 mcp = MCPServer(
     name="miami-ready",
     title="Miami Ready",
     description="Official, cited emergency information for Miami-Dade and Miami International Airport.",
-    version="0.2.0",
+    version="0.3.0",
     instructions=(
         "Miami Ready gives live, official information for Miami-Dade County: FAA airport status "
         "(MIA, FLL, PBI), MIA departures and arrivals, National Weather Service alerts, current "
@@ -48,8 +61,12 @@ mcp = MCPServer(
         "search_official + read_page for 'what should I do'. Always cite the 'source' URL each "
         "result carries. If a result has simulated=true, tell the user it is demo data. "
         "ask_miami_ready runs the whole agent and returns a finished, cited answer in the "
-        "language of the question (English, Spanish or Haitian Creole). If there is danger to "
-        "life, tell people to call 911."
+        "language of the question (English, Spanish or Haitian Creole). The crisis office "
+        "(crisis_office, crisis_events) shows twelve agents watching the feeds and the actions "
+        "they propose; proposals wait for a person to approve them. storm_simulation turns a "
+        "clearly SIMULATED thunderstorm on or off for demos. To follow what changes, call "
+        "changes_since with the last event id you saw. If there is danger to life, tell people "
+        "to call 911."
     ),
 )
 
@@ -57,6 +74,46 @@ mcp = MCPServer(
 async def _thread(fn, *args, **kwargs):
     """The feeds and SDKs are blocking; keep them off the event loop."""
     return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
+
+
+def _server_url() -> str:
+    return os.getenv("MIAMI_READY_URL", "http://127.0.0.1:8787").rstrip("/")
+
+
+def _api_sync(path: str, body: dict | None = None, timeout: float = 30):
+    req = urllib.request.Request(
+        _server_url() + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "User-Agent": "miami-ready-mcp"},
+        method="GET" if body is None else "POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read())
+        except Exception:
+            detail = {}
+        raise ToolError(detail.get("detail") or detail.get("texto") or f"Miami Ready server answered {exc.code}.")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise ToolError(
+            f"The Miami Ready server is not reachable at {_server_url()} ({type(exc).__name__}). "
+            "Start it with `uv run python -m miami_ready.server` or set MIAMI_READY_URL."
+        )
+
+
+async def _api(path: str, body: dict | None = None, timeout: float = 30):
+    """Call the running Miami Ready server, which owns the monitor, storm and crisis office state."""
+    return await _thread(_api_sync, path, body, timeout)
+
+
+def _trim_flights(snap: dict) -> dict:
+    flights = snap.get("flights") or {}
+    for k in ("departures", "arrivals"):  # summaries only; use mia_flights for the full lists
+        if isinstance(flights.get(k), dict):
+            flights[k] = {"summary": flights[k].get("summary")}
+    return snap
 
 
 def _need(*keys: str) -> None:
@@ -118,13 +175,84 @@ async def mia_flights(
 
 @mcp.tool(title="Situation snapshot", annotations=READ_ONLY)
 async def situation() -> dict:
-    """Everything at once: airport board (MIA/FLL/PBI), NWS alerts, weather at MIA and a flight
-    summary. A feed that fails is listed under `errors` instead of failing the call."""
-    snap = await _thread(monitor.snapshot)
-    for k in ("departures", "arrivals"):  # summaries only; use mia_flights for the full lists
-        if k in snap.get("flights", {}):
-            snap["flights"][k] = {"summary": snap["flights"][k]["summary"]}
-    return snap
+    """Everything at once: airport board (MIA/FLL/PBI), NWS alerts, weather at MIA, a flight
+    summary and the simulated storm if one is on. Comes from the running Miami Ready server
+    (`via: "server"`, same data as the dashboard) or, if it is down, straight from the feeds
+    (`via: "direct"`). A feed that fails is listed under `errors` instead of failing the call."""
+    try:
+        state = await _api("/api/state?since=999999999")
+        snap = state.get("snapshot")
+        if snap:
+            return {"via": "server", **_trim_flights(snap)}
+    except ToolError:
+        pass
+    return {"via": "direct", **_trim_flights(await _thread(monitor.snapshot))}
+
+
+# ---------- shared with the running Miami Ready server ----------
+
+@mcp.tool(title="What changed", annotations=READ_ONLY)
+async def changes_since(since: int = 0, limit: int = 50) -> dict:
+    """Change events from the monitor (a ground stop starts, a delay clears, a new NWS warning, a
+    flight cancelled, a new official page...). Pass the highest `id` you saw last time as `since`
+    to get only what is new. Returns the newest `limit` events and `last_id`."""
+    state = await _api(f"/api/state?since={max(0, since)}")
+    events = state.get("events") or []
+    return {"last_id": max([e.get("id", 0) for e in events] + [since]), "count": len(events),
+            "events": events[-max(1, min(limit, 300)):], "interval_s": state.get("interval")}
+
+
+@mcp.tool(title="Crisis office", annotations=READ_ONLY)
+async def crisis_office() -> dict:
+    """The crisis office: twelve agents (FAA, weather, flights, shelters, power, roads, alerts, aid,
+    ramp, cargo, notices, passengers) and their chief, what each is doing, and the inbox of
+    actions they propose (passenger notices, WhatsApp alerts, ramp holds...) waiting for a person
+    to approve. Use the inbox `module` and `id` with approve_proposal."""
+    return await _api("/api/oficina/state")
+
+
+@mcp.tool(title="Crisis event bus", annotations=READ_ONLY)
+async def crisis_events(limit: int = 20) -> dict:
+    """Latest events on the crisis office bus (monitor changes, storm on/off, approvals), newest first."""
+    return {"events": await _api(f"/api/scene/events?limit={max(1, min(limit, 100))}")}
+
+
+@mcp.tool(title="MIA 3D scene data", annotations=READ_ONLY)
+async def mia_scene(limit: int = 40, include_airport_map: bool = False) -> dict:
+    """Data behind the 3D replica of MIA: flights with gate, aircraft type and status, runway in
+    use, weather and storm. The airport map (OpenStreetMap geometry, about 1 MB) is left out
+    unless include_airport_map=True."""
+    data = await _api("/api/scene/mia", timeout=60)
+    if not include_airport_map:
+        data.pop("airport", None)
+        data["airport"] = "omitted (include_airport_map=True to get it)"
+    flights = data.get("flights") or []
+    data["flights_total"] = len(flights)
+    data["flights"] = flights[: max(1, min(limit, 400))]
+    return data
+
+
+@mcp.tool(title="Storm simulation", annotations=CONTROL)
+async def storm_simulation(action: Literal["status", "start", "stop"] = "status") -> dict:
+    """See, start or stop the SIMULATED thunderstorm over MIA used for demos: ground stop at MIA,
+    ground delay at FLL, a simulated NWS warning and delayed or cancelled flights. Everything it
+    touches is marked simulated. It changes what the dashboard, 3D scene and crisis office show
+    for everyone, so only start or stop it when the user asked for that."""
+    if action == "status":
+        return await _api("/api/storm")
+    return await _api("/api/storm", {"on": action == "start"})
+
+
+@mcp.tool(title="Approve a crisis office proposal", annotations=CONTROL)
+async def approve_proposal(module: str, id: str) -> dict:
+    """Approve one pending proposal from the crisis office inbox (see crisis_office). Only works
+    when the server owner set MIAMI_READY_MCP_ALLOW_APPROVE=1; approvals are the human check, so
+    confirm with the person first. Approving records it and shows it in the office and the 3D
+    scene; real sending (WhatsApp, airport screens) is not connected."""
+    if os.getenv("MIAMI_READY_MCP_ALLOW_APPROVE") != "1":
+        raise ToolError("Approvals through MCP are turned off on this server: a person approves in the crisis "
+                        "office (/sim/oficina/). The owner can allow it with MIAMI_READY_MCP_ALLOW_APPROVE=1.")
+    return await _api("/api/oficina/inbox/confirm", {"module": module, "id": id})
 
 
 # ---------- Tavily on official domains ----------
@@ -182,6 +310,20 @@ def sources() -> dict:
     return {"topics": TOPICS, "airports": AIRPORTS, "nws_zone": NWS_ZONE}
 
 
+@mcp.resource("miami://services", title="Services behind this MCP server", mime_type="application/json")
+def services() -> dict:
+    """Which services this MCP server reaches and whether each one is configured."""
+    return {
+        "miami_ready_server": _server_url(),
+        "keys": {k: bool(os.getenv(k)) for k in ("ANTHROPIC_API_KEY", "TAVILY_API_KEY")},
+        "approvals_via_mcp": os.getenv("MIAMI_READY_MCP_ALLOW_APPROVE") == "1",
+        "feeds": {"faa": live.FAA_URL, "nws": live.NWS_URL.format(zone=NWS_ZONE), "kmia": monitor.KMIA_URL,
+                  "mia_flights": fids.FIDS_URL.format(kind="Departures")},
+        "views": {"dashboard": _server_url() + "/", "airport_3d": _server_url() + "/sim/aeropuerto/",
+                  "crisis_office": _server_url() + "/sim/oficina/"},
+    }
+
+
 @mcp.prompt(title="Miami briefing")
 def miami_briefing(language: str = "English") -> str:
     """A short situation briefing for Miami-Dade and MIA, built from the live tools."""
@@ -190,6 +332,16 @@ def miami_briefing(language: str = "English") -> str:
         "are NWS alerts or airport problems, use `search_official` (time_range='day') and "
         "`read_page` to find what people should do. Lead with actions, then facts, each with its "
         "source URL. Say clearly if any data is simulated or a feed failed."
+    )
+
+
+@mcp.prompt(title="Crisis office review")
+def crisis_review(language: str = "English") -> str:
+    """Review what the crisis office agents propose and help the person on duty decide."""
+    return (
+        f"In {language}: call `crisis_office` and `situation`. List the pending proposals in the inbox, "
+        "most urgent first, each with why it was proposed and the official source behind it. Recommend "
+        "which to approve, but do not call `approve_proposal` until I say which ones."
     )
 
 

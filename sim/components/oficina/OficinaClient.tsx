@@ -41,9 +41,11 @@ function Pending({ item, busy, onConfirm }: { item: InboxItem; busy: boolean; on
       {item.detail && <p>{item.detail}</p>}
       <div className="ofi-pend-act">
         <button type="button" className="ofi-yes" disabled={busy} onClick={() => onConfirm(item)}>
-          {busy ? "Aplicando…" : item.action === "approve" ? "Approve" : "Confirmar"}
+          {busy ? "Approving…" : item.action === "approve" ? "Approve" : "Confirm"}
         </button>
-        <Link href={item.href}>Open its panel</Link>
+        {/^https?:/.test(item.href)
+          ? <a href={item.href} target="_blank" rel="noopener noreferrer">Read the source</a>
+          : <Link href={item.href}>Open its panel</Link>}
       </div>
     </li>
   );

@@ -6,6 +6,7 @@
     GET  /api/state?since=N      → monitor snapshot (airports, flights, alerts, weather) + new events
     GET  /sim/aeropuerto/        → 3D MIA simulation (sim/, adapted from SkyAI) · /sim/oficina/ → crisis office
     GET  /api/scene/mia · /api/scene/events · /api/oficina/state · POST /api/oficina/inbox/confirm
+    GET /api/intel  field agents' latest briefs (Tavily + Claude)
     GET|POST /api/storm {"on": true}  → simulated thunderstorm over MIA (marked simulated everywhere)
     POST /webhook/whatsapp       → incoming WhatsApp messages from LoroAPI; Rolando answers them (miami_ready/chat.py)
                                    (?token=WHATSAPP_WEBHOOK_TOKEN if set)
@@ -13,6 +14,9 @@
     GET  /health                 → {"ok": true}
     GET  /airport                → live FAA status for MIA/FLL/PBI (no keys)
     GET  /alerts                 → live NWS alerts for Miami-Dade (no keys)
+    POST /ask/stream {"question": "..."}
+                                 → NDJSON, one line per event as it happens: {"type": "tool", ...}
+                                   for each source checked, then {"type": "answer"} or {"type": "error"}
     POST /ask {"question": "...", "voice": true}
                                  → {"ok", "texto", "tool_calls", "seconds"}
 
@@ -32,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dotenv import find_dotenv, load_dotenv
 
-from miami_ready import chat, crisis, live, storm
+from miami_ready import chat, crisis, intel, live, storm
 from miami_ready.monitor import Monitor, tavily_if_configured
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -70,6 +74,28 @@ def voice_airport_text(status: dict) -> str:
             parts.append(f"a {kind}" + (f" because of {reason}" if reason else "")
                          + (f" until {e['End_Time']}" if e.get("End_Time") else ""))
     return prefix + "According to the FAA, Miami International has " + "; ".join(parts) + "."
+
+
+def tool_summary(result) -> str:
+    """One short line about a tool result, for the live list of steps."""
+    if not isinstance(result, dict):
+        return ""
+    if result.get("error"):
+        return f"error: {result['error']}"[:160]
+    if result.get("summary"):
+        return str(result["summary"])
+    if "results" in result:
+        return f"{len(result['results'])} result(s)"
+    return ""
+
+
+def tool_urls(name: str, result) -> list[str]:
+    """Official pages a step actually read (not every search hit), listed on the page as sources."""
+    if not isinstance(result, dict) or name == "search_official":
+        return []
+    urls = [r.get("url") for r in result.get("results", []) if isinstance(r, dict)]
+    urls.append(result.get("source"))
+    return [u for u in urls if u]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, crisis.office(snap))
             if url.path == "/api/storm":
                 return self._send(200, {"ok": True, **storm.status()})
+            if url.path == "/api/intel":
+                return self._send(200, {"ok": True, **intel.state()})
             if url.path == "/api/state":
                 if MONITOR is None:
                     return self._send(503, {"ok": False, "texto": "Monitor is not running."})
@@ -172,7 +200,10 @@ class Handler(BaseHTTPRequestHandler):
             crisis.publish("faa", "faa.storm", {"title": ("SIMULATED thunderstorm over MIA: ground stop until " + st["to"])
                                                 if on else "Simulated storm ended: back to live data"})
             if MONITOR:
-                threading.Thread(target=MONITOR.tick, args=(None,), daemon=True).start()
+                def _after_storm():
+                    MONITOR.tick(None)
+                    intel.kick()  # field agents re-read their sources with the new situation
+                threading.Thread(target=_after_storm, daemon=True).start()
             return self._send(200, {"ok": True, **st})
         if self.path == "/api/oficina/inbox/confirm":
             body = self._json_body()
@@ -181,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, crisis.confirm(str(body.get("module")), str(body.get("id")), snap))
             except KeyError as exc:
                 return self._send(409, {"ok": False, "detail": str(exc.args[0])})
-        if self.path != "/ask":
+        if self.path not in ("/ask", "/ask/stream"):
             return self._send(404, {"ok": False, "texto": "Not found."})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -195,12 +226,44 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(503, {"ok": False, "texto": f"Miami Ready is missing {', '.join(missing)}."})
         from miami_ready.agent import ask  # imported here so /airport works without the SDKs configured
 
+        if self.path == "/ask/stream":
+            return self._stream_ask(ask, question)
         try:
             answer = ask(question + (VOICE_STYLE if body.get("voice") else ""))
         except Exception as exc:
             return self._send(502, {"ok": False, "texto": f"Miami Ready failed: {type(exc).__name__}"})
         self._send(200, {"ok": True, "texto": answer.text, "tool_calls": answer.tool_calls,
                          "seconds": round(answer.seconds, 1)})
+
+    def _stream_ask(self, ask, question: str) -> None:
+        """Send each tool call as it happens, then the answer, as newline-delimited JSON."""
+        from miami_ready.agent import DEFAULT_MODEL
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+
+        def emit(event: dict) -> None:
+            self.wfile.write((json.dumps(event, ensure_ascii=False, default=str) + "\n").encode())
+            self.wfile.flush()
+
+        def on_tool(name, args, result):
+            emit({"type": "tool", "name": name, "args": args,
+                  "summary": tool_summary(result), "urls": tool_urls(name, result)})
+
+        try:
+            answer = ask(question, on_tool=on_tool)
+            emit({"type": "answer", "text": answer.text, "seconds": round(answer.seconds, 1),
+                  "tool_calls": len(answer.tool_calls), "model": DEFAULT_MODEL})
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser went away
+        except Exception as exc:
+            try:
+                emit({"type": "error", "texto": f"Miami Ready failed: {type(exc).__name__}"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def log_message(self, fmt, *args):
         print(f"[miami-ready] {self.address_string()} {fmt % args}")
@@ -218,6 +281,7 @@ def main() -> None:
     MONITOR.on_event.append(lambda e: print(f"[monitor] {e['source']} {e['status']}: {e['text']}"))
     MONITOR.on_event.append(crisis.on_monitor_event)
     MONITOR.start(tavily_if_configured())
+    intel.start(lambda: MONITOR.state()["snapshot"])
     print(f"Miami Ready on http://{args.host}:{args.port}  (dashboard / · GET /api/state, /airport, /alerts · POST /ask)")
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 

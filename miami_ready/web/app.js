@@ -188,32 +188,87 @@
   });
   $('#solo-demoras').addEventListener('change', function () { if (state.snap) renderVuelos(state.snap); });
 
-  // ── ask ──
-  function md(t) {
+  // ── ask: streams each source the agent checks, then the answer ──
+  function inline(t) {
     var h = esc(t);
     h = h.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
     h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    h = h.replace(/^#{1,4} (.+)$/gm, '<strong>$1</strong>');
-    h = h.replace(/^[-*] (.+)$/gm, '• $1');
-    return h.replace(/\n/g, '<br>');
+    h = h.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+    return h.replace(/`([^`]+)`/g, '<code>$1</code>');
   }
+  // Small markdown renderer for the answers Claude writes: headings, paragraphs, bullet and numbered lists.
+  function md(text) {
+    var out = [], para = [], list = null;
+    function flushPara() { if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; } }
+    function flushList() { if (list) { out.push('<' + list.tag + '>' + list.items.join('') + '</' + list.tag + '>'); list = null; } }
+    String(text || '').split('\n').forEach(function (raw) {
+      var line = raw.replace(/\s+$/, ''), m;
+      if (!line.trim()) { flushPara(); flushList(); return; }
+      if ((m = /^#{1,6}\s+(.*)$/.exec(line.trim()))) { flushPara(); flushList(); out.push('<h4>' + inline(m[1]) + '</h4>'); return; }
+      if ((m = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/.exec(line))) {
+        flushPara();
+        var tag = /\d/.test(m[2]) ? 'ol' : 'ul', sub = m[1].length >= 2;
+        if (!list || (list.tag !== tag && !sub)) { flushList(); list = { tag: tag, items: [] }; }
+        list.items.push('<li' + (sub ? ' class="sub"' : '') + '>' + inline(m[3]) + '</li>');
+        return;
+      }
+      if (list && /^\s{2,}/.test(line)) { list.items[list.items.length - 1] = list.items[list.items.length - 1].replace(/<\/li>$/, ' ' + inline(line.trim()) + '</li>'); return; }
+      flushList(); para.push(line.trim());
+    });
+    flushPara(); flushList();
+    return out.join('');
+  }
+
+  var PASO = { mia_airport_status: 'FAA airport status', weather_alerts: 'NWS alerts', search_official: 'Search official sites', read_page: 'Read official pages' };
+  function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+
   var form = $('#form-ask'), q = $('#pregunta'), out = $('#respuesta'), boton = form.querySelector('.flap');
-  document.querySelectorAll('.sugerencias button').forEach(function (b) { b.addEventListener('click', function () { q.value = b.textContent; q.focus(); }); });
+  document.querySelectorAll('.sugerencias button').forEach(function (b) {
+    b.addEventListener('click', function () { var tag = b.querySelector('i'); q.value = (tag ? b.textContent.slice(tag.textContent.length) : b.textContent).trim(); form.requestSubmit(); });
+  });
   q.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    var pregunta = q.value.trim(); if (!pregunta) return;
+    var pregunta = q.value.trim(); if (!pregunta || boton.disabled) return;
     boton.disabled = true; flap(boton, 'ASKING');
-    out.innerHTML = '<span class="pensando"><i></i><i></i><i></i> Checking official sources with Claude + Tavily…</span>';
-    fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: pregunta }) })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (!d.ok) { out.innerHTML = '<p class="error">' + esc(d.texto) + '</p>'; return; }
-        var pasos = (d.tool_calls || []).map(function (c) { return c.name + (c.args && c.args.topic ? ':' + c.args.topic : ''); }).join(' → ');
-        out.innerHTML = '<div class="pasos">' + esc(pasos) + ' · ' + esc(d.seconds) + 's</div>' + md(d.texto);
+    out.innerHTML = '<ol class="pasos-vivo" aria-label="Sources checked"></ol>' +
+      '<div class="cuerpo"><span class="pensando"><i></i><i></i><i></i> Checking official sources with Claude + Tavily…</span></div>' +
+      '<div class="leidas" hidden><p class="eti">Official pages read</p><ul></ul></div>';
+    var pasos = out.querySelector('.pasos-vivo'), cuerpo = out.querySelector('.cuerpo'), leidas = out.querySelector('.leidas'), vistas = {};
+
+    function evento(ev) {
+      if (ev.type === 'tool') {
+        var a = ev.args || {}, det = a.query ? '“' + a.query + '”' + (a.topic ? ' · ' + a.topic : '') : a.urls ? a.urls.length + ' page(s)' : '';
+        pasos.insertAdjacentHTML('beforeend', '<li><b>' + esc(PASO[ev.name] || ev.name) + '</b><span>' + esc(det) +
+          (det && ev.summary ? ' → ' : '') + esc(ev.summary) + '</span></li>');
+        (ev.urls || []).forEach(function (u) {
+          if (vistas[u]) return; vistas[u] = 1; leidas.hidden = false;
+          leidas.querySelector('ul').insertAdjacentHTML('beforeend', '<li><a href="' + esc(u) + '" target="_blank" rel="noopener" title="' + esc(u) + '">' + esc(host(u)) + '</a></li>');
+        });
+      } else if (ev.type === 'answer') {
+        cuerpo.innerHTML = md(ev.text || '_No answer._') + '<p class="meta">' + esc(ev.tool_calls) + ' source checks · ' + esc(ev.seconds) + 's · ' + esc(ev.model) + '</p>';
+      } else if (ev.type === 'error') {
+        cuerpo.innerHTML = '<p class="error">' + esc(ev.texto) + '</p>';
+      }
+    }
+
+    fetch('/ask/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: pregunta }) })
+      .then(function (r) {
+        if (!r.ok) return r.json().then(function (d) { throw new Error(d.texto || 'HTTP ' + r.status); });
+        var lector = r.body.getReader(), dec = new TextDecoder(), buf = '';
+        return (function leer() {
+          return lector.read().then(function (x) {
+            if (x.done) return;
+            buf += dec.decode(x.value, { stream: true });
+            var nl;
+            while ((nl = buf.indexOf('\n')) >= 0) { var l = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (l) evento(JSON.parse(l)); }
+            return leer();
+          });
+        })();
       })
-      .catch(function () { out.innerHTML = '<p class="error">Miami Ready server did not respond.</p>'; })
+      .catch(function (err) { cuerpo.innerHTML = '<p class="error">' + esc(err && err.message || 'Miami Ready server did not respond.') + '</p>'; })
       .then(function () { boton.disabled = false; flap(boton, 'ASK'); });
   });
 })();
