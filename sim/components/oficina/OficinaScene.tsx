@@ -295,7 +295,7 @@ function drawWall(c: HTMLCanvasElement, agents: OfiAgent[]) {
     x.fillStyle = hot ? "#ffb000" : on ? color : "#2d3a48";
     x.beginPath(); x.arc(44, 100, 16, 0, Math.PI * 2); x.fill();
     x.fillStyle = hot ? "#ffb000" : on ? "#fff" : "#7f8c99"; x.font = `bold 30px ${MONO}`;
-    x.fillText(hot ? `ESPERA TU SÍ · ${a.pending}` : on ? "TRABAJANDO" : "VIGILANDO", 74, 102);
+    x.fillText(hot ? `NEEDS YOUR OK · ${a.pending}` : on ? "WORKING" : "WATCHING", 74, 102);
     x.fillStyle = "#9fb0c2"; x.font = `22px system-ui, sans-serif`;
     const text = a.events[0]?.text ?? a.watches;
     const words = text.split(" ");

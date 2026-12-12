@@ -560,8 +560,8 @@ export default function AirportScene() {
           {(["ok", "delayed", "cancelled"] as const).map((s) => <span key={s}><i style={{ background: STATUS_COLOR[s] }} />{statusTxt(s).toLowerCase()}</span>)}
         </div>
         <div className="muted small apt-tech">
-          {plans.length} aviones · {fps ? `${fps} fps` : ""} · calidad {low ? "reducida" : "alta"} · modelos{" "}
-          <button className="linkish" onClick={() => setUseGlb((u) => !u)}>{useGlb && Object.keys(models).length ? "IA (.glb)" : "simples"}</button>
+          {plans.length} aircraft · {fps ? `${fps} fps` : ""} · {low ? "low" : "high"} quality · models{" "}
+          <button className="linkish" onClick={() => setUseGlb((u) => !u)}>{useGlb && Object.keys(models).length ? "AI (.glb)" : "simple"}</button>
           {modelNotes.length > 0 && <span title={modelNotes.join("\n")}> ⓘ</span>}
         </div>
       </aside>

@@ -246,7 +246,7 @@ function drawWall(c: HTMLCanvasElement, active: Set<string>) {
       x.fillStyle = t.on ? t.color : "#2d3a48";
       x.beginPath(); x.arc(48, ch / 2 + 22, 20, 0, Math.PI * 2); x.fill();
       x.fillStyle = t.on ? "#fff" : "#7f8c99"; x.font = `bold 34px ${MONO}`;
-      x.fillText(t.on ? "TRABAJANDO" : "EN ESPERA", 80, ch / 2 + 24);
+      x.fillText(t.on ? "WORKING" : "STANDING BY", 80, ch / 2 + 24);
       x.fillStyle = "rgba(255,255,255,0.12)";
       for (let k = 0; k < 3; k++) x.fillRect(24, ch / 2 + 70 + k * 22, cw - 60 - k * 70, 8);
     } else if (t.body === "radar") {

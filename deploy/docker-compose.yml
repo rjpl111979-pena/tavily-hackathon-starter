@@ -1,0 +1,8 @@
+# Run from the repo root: docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  miami-ready:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    env_file: ../.env
+    ports: ["127.0.0.1:2570:8787"]
+    volumes: ["../var:/app/var"]
+    restart: unless-stopped

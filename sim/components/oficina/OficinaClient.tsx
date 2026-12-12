@@ -187,8 +187,8 @@ export default function OficinaClient() {
         )}
       </div>
 
-      <section className="ofi-panel" aria-label="Bandeja y actividad">
-        <h2>Bandeja de aprobaciones {pending > 0 && <em>{pending}</em>}</h2>
+      <section className="ofi-panel" aria-label="Inbox and activity">
+        <h2>Approvals inbox {pending > 0 && <em>{pending}</em>}</h2>
         {note && <p className={`ofi-note ${note.ok ? "ok" : "bad"}`} role="status">{note.text}</p>}
         {error && <p className="ofi-note bad" role="status">{error}</p>}
         {inbox.length ? (
@@ -197,7 +197,7 @@ export default function OficinaClient() {
           <p className="ofi-empty">Nothing is waiting for approval. When an agent proposes an action it shows up here and the agent walks to the chief's desk.</p>
         )}
 
-        <h2>Agentes</h2>
+        <h2>Agents</h2>
         <ul className="ofi-agents">
           {agents.map((a) => (
             <li key={a.module}>
@@ -208,7 +208,7 @@ export default function OficinaClient() {
           ))}
         </ul>
 
-        <h2>Actividad</h2>
+        <h2>Activity</h2>
         {state?.events.length ? (
           <ul className="ofi-events">
             {state.events.slice(0, 12).map((e, k) => (
