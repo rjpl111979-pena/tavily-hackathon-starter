@@ -5,7 +5,8 @@
 // Personajes, consola, silla y plantas son los mismos de /aeropuerto (components/escena/Occ.tsx).
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { ContactShadows, Environment, Lightformer, MeshReflectorMaterial, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { Bloom, EffectComposer, SMAA } from "@react-three/postprocessing";
 import * as THREE from "three";
 import { clone as skeletonClone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { Furniture, Monitors, Safe } from "../escena/Occ";
@@ -99,6 +100,44 @@ const turn = (from: number, to: number, k: number) => {
   return from + d * k;
 };
 
+// ---------- painted textures (canvas, no files): soft floor glow and the approval line marking ----------
+let glowTex: THREE.CanvasTexture | null = null;
+function floorGlow() {
+  if (glowTex) return glowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d")!;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.45, "rgba(255,255,255,.45)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+function approvalLineTexture() {
+  const c = document.createElement("canvas");
+  c.width = 4096; c.height = 296;
+  const x = c.getContext("2d")!;
+  x.clearRect(0, 0, c.width, c.height);
+  x.fillStyle = "rgba(255,176,0,.035)"; x.fillRect(0, 0, c.width, c.height);
+  // hazard ticks along both edges
+  x.fillStyle = "rgba(255,176,0,.4)";
+  for (let i = 0; i < c.width; i += 64) { x.fillRect(i, 0, 30, 14); x.fillRect(i + 32, c.height - 14, 30, 14); }
+  x.font = "700 64px ui-monospace, SFMono-Regular, Menlo, monospace";
+  x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "rgba(255,190,40,.3)";
+  // readable from both sides: the outer two face the room, the middle one faces the chief's desk
+  for (let k = 0; k < 3; k++) {
+    x.save();
+    x.translate(c.width * (k + 0.5) / 3, c.height / 2);
+    if (k === 1) x.rotate(Math.PI);
+    x.fillText("◆  AWAITING DECISION  ◆", 0, 0);
+    x.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 type FigProps = { human: string; color: string; seat: [number, number]; spot?: [number, number]; away: boolean; y0?: number; id: string; anchors: Anchors };
 
 /** Personaje con tres estados: sentado en su puesto, caminando y de pie frente al Jefe. */
@@ -163,8 +202,15 @@ function Station({ seat, agent, selected, onPick, anchors }: { seat: Seat; agent
   const glow = useRef<THREE.PointLight>(null);
   const status = agent.status;
   const c = status === "aprobacion" ? "#ffb000" : seat.color;
+  const under = useMemo(() => new THREE.MeshBasicMaterial({ map: floorGlow(), color: seat.color, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false }), [seat.color]);
+  const base = useMemo(() => new THREE.Color(seat.color), [seat.color]);
+  const amber = useMemo(() => new THREE.Color("#ffb000"), []);
   useFrame((s) => {
     const t = s.clock.elapsedTime;
+    // floor light under the desk: the agent's colour, brighter and pulsing while it works, amber while it waits on you
+    under.color.copy(status === "aprobacion" ? amber : base);
+    under.opacity = status === "trabajando" ? 0.55 + 0.25 * Math.sin(t * 4) : status === "aprobacion" ? 0.45 + 0.2 * Math.sin(t * 3) : selected ? 0.5 : 0.22;
     const k = status === "trabajando" ? 0.85 + 0.15 * Math.sin(t * 6) : status === "aprobacion" ? 0.7 : 0.5;
     for (const m of mats) m.color.setScalar(k);
     if (glow.current) glow.current.intensity = status === "trabajando" ? 2.2 + Math.sin(t * 6) : 0;
@@ -184,6 +230,7 @@ function Station({ seat, agent, selected, onPick, anchors }: { seat: Seat; agent
           <pointLight ref={glow} position={[0, 1.1, 0.25]} color={seat.color} intensity={0} distance={3} decay={2} />
         </group>
         <Safe><Suspense fallback={null}><Furniture file="occ_chair" h={1.1} pos={[0, 0, 0.12]} rot={Math.PI} /></Suspense></Safe>
+        <mesh position={[0, 0.025, -0.45]} rotation-x={-Math.PI / 2} material={under}><planeGeometry args={[3.4, 2.6]} /></mesh>
         <mesh ref={ring} position={[0, 0.03, -0.3]} rotation-x={-Math.PI / 2} visible={false}>
           <ringGeometry args={[1.05, 1.22, 44]} />
           <meshBasicMaterial color={selected && status === "vigilando" ? "#ffffff" : c} transparent opacity={0.8} toneMapped={false} />
@@ -204,28 +251,116 @@ function Station({ seat, agent, selected, onPick, anchors }: { seat: Seat; agent
   );
 }
 
+/** Jarvis as an AI core instead of a person: "MorphageSpace" by tamminen (CC BY 4.0,
+ *  https://sketchfab.com/3d-models/morphagespace-a52fb0b6ba574988a3a223346138625e), simplified to 438 KB with
+ *  gltf-transform (weld + simplify 15 % + Draco; normals rebuilt here, flat-shaded like the original).
+ *  A glass sphere with glowing blue shapes that morph and turn inside; it hovers over the chief's desk. */
+const ORB_R = 1.1;
+function JarvisOrb({ position, anchors }: { position: [number, number, number]; anchors: Anchors }) {
+  const gltf = useGLTF(`${ASSET}models/jarvis_orb.glb`, DRACO);
+  const g = useRef<THREE.Group>(null);
+  const { scene, mixer } = useMemo(() => {
+    const scene = gltf.scene.clone(true);
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.geometry = m.geometry.clone();
+      m.geometry.computeVertexNormals();
+      const mt = (m.material as THREE.MeshStandardMaterial).clone();
+      mt.flatShading = true;
+      if (mt.transparent) { mt.depthWrite = false; } // glass shell
+      else { mt.toneMapped = false; } // glowing shapes: let bloom pick them up
+      mt.needsUpdate = true;
+      m.material = mt;
+      m.frustumCulled = false;
+    });
+    const box = new THREE.Box3().setFromObject(scene);
+    const r = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2;
+    scene.scale.setScalar(ORB_R / Math.max(0.01, r));
+    const mixer = new THREE.AnimationMixer(scene);
+    gltf.animations.forEach((c) => mixer.clipAction(c).play());
+    return { scene, mixer };
+  }, [gltf]);
+  useFrame((st, dt) => {
+    const t = st.clock.elapsedTime;
+    mixer.update(Math.min(dt, 0.1));
+    if (g.current) { g.current.position.y = position[1] + Math.sin(t * 1.2) * 0.06; g.current.rotation.y += dt * 0.15; }
+    const y = (g.current?.position.y ?? position[1]) + ORB_R + 0.35;
+    const a = anchors.get("occ");
+    if (a) a.set(position[0], y, position[2]); else anchors.set("occ", new THREE.Vector3(position[0], y, position[2]));
+  });
+  return (
+    <group ref={g} position={position}>
+      <primitive object={scene} />
+      <pointLight color="#3d6bff" intensity={6} distance={6} decay={1.6} />
+    </group>
+  );
+}
+
+/** Same idea from plain geometry: shown while the model loads, or if it cannot load. */
+function JarvisOrbFallback({ position, anchors }: { position: [number, number, number]; anchors: Anchors }) {
+  const g = useRef<THREE.Group>(null);
+  const parts = useRef<THREE.Object3D[]>([]);
+  const R = ORB_R;
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.45, 1.6), toneMapped: false }), []);
+  const edge = useMemo(() => new THREE.LineBasicMaterial({ color: new THREE.Color(0.35, 0.6, 1.8), toneMapped: false, transparent: true, opacity: 0.9 }), []);
+  const facets = useMemo(() => new THREE.MeshStandardMaterial({ color: "#05112a", emissive: new THREE.Color(0.06, 0.1, 1), emissiveIntensity: 1.6,
+    roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.55, side: THREE.DoubleSide, flatShading: true }), []);
+  const ico = useMemo(() => new THREE.IcosahedronGeometry(R * 0.55, 1), []);
+  const icoEdges = useMemo(() => new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(R * 0.62, 1)), []);
+  const ribbons = useMemo(() => [0, 1, 2, 3].map((i) => new THREE.TorusGeometry(R * (0.6 + i * 0.07), 0.012, 8, 96)), []);
+  useFrame((st, dt) => {
+    const t = st.clock.elapsedTime;
+    if (g.current) g.current.position.y = position[1] + Math.sin(t * 1.2) * 0.06; // slow hover
+    parts.current.forEach((o, i) => {
+      if (!o) return;
+      const k = (i % 2 ? -1 : 1) * (0.35 + i * 0.12);
+      o.rotation.x += dt * k * 0.7;
+      o.rotation.y += dt * k;
+    });
+    glow.color.setRGB(0.25, 0.45, 1.4 + 0.4 * Math.sin(t * 2));
+    const y = (g.current?.position.y ?? position[1]) + R + 0.35;
+    const a = anchors.get("occ");
+    if (a) a.set(position[0], y, position[2]); else anchors.set("occ", new THREE.Vector3(position[0], y, position[2]));
+  });
+  const keep = (i: number) => (o: THREE.Object3D | null) => { if (o) parts.current[i] = o; };
+  return (
+    <group ref={g} position={position}>
+      {/* glass shell */}
+      <mesh>
+        <sphereGeometry args={[R, 64, 48]} />
+        <meshPhysicalMaterial color="#0b1730" transmission={0.96} thickness={0.4} roughness={0.02} ior={1.45} clearcoat={1} clearcoatRoughness={0.02}
+          transparent opacity={0.35} side={THREE.DoubleSide} />
+      </mesh>
+      {/* glowing core */}
+      <mesh><sphereGeometry args={[R * 0.12, 24, 16]} /><primitive object={glow} attach="material" /></mesh>
+      <mesh ref={keep(0)} geometry={ico} material={facets} />
+      <lineSegments ref={keep(1)} geometry={icoEdges} material={edge} />
+      {ribbons.map((geo, i) => (
+        <mesh key={i} ref={keep(i + 2)} geometry={geo} material={glow} rotation={[i * 0.8, i * 1.3, 0]} />
+      ))}
+      <pointLight color="#3d6bff" intensity={6} distance={6} decay={1.6} />
+    </group>
+  );
+}
+
 function Jefe({ onPick, anchors }: { onPick: () => void; anchors: Anchors }) {
-  const mats = useMemo(() => [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ toneMapped: false, color: new THREE.Color().setScalar(0.7) })), []);
   const [x, z] = JEFE_POS;
-  const H = 0.3; // tarima
+  const H = 0.3; // old podium height: kept so the orb stays exactly where it was
   return (
     <>
       <group position={[x, 0, z]}>
-        <mesh position={[0, H / 2, -0.3]} onClick={(e) => { e.stopPropagation(); onPick(); }}>
-          <boxGeometry args={[5.4, H, 3.2]} />
-          <meshStandardMaterial color="#2c333d" roughness={0.8} />
+        {/* no desk and no podium: Jarvis is the orb. Invisible click area where the podium was. */}
+        <mesh position={[0, 1.2, -0.3]} onClick={(e) => { e.stopPropagation(); onPick(); }}>
+          <boxGeometry args={[2.4, 2.4, 2.4]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
-        <group position={[0, H, CONSOLE_Z]}>
-          <Safe><Suspense fallback={null}><Furniture file="models/occ_console" h={1.35} pos={[0, 0, 0]} tint={0.4} /></Suspense></Safe>
-          <Monitors color={JEFE_COLOR} label="JARVIS" mat={mats} />
-        </group>
-        <Safe><Suspense fallback={null}><Furniture file="occ_chair" h={1.1} pos={[0, H, 0.12]} rot={Math.PI} /></Suspense></Safe>
         {/* US flag next to the chief's desk */}
         <FlagPole height={2.6} flagW={1.05} position={[3.3, 0, 0.7]} rotY={-0.45} />
       </group>
-      <Safe>
-        <Suspense fallback={null}>
-          <Figure human="man_suit" color="#3a4a66" seat={JEFE_POS} away={false} y0={H} id="occ" anchors={anchors} />
+      <Safe fallback={<JarvisOrbFallback position={[x, H + 2.0, z - 0.2]} anchors={anchors} />}>
+        <Suspense fallback={<JarvisOrbFallback position={[x, H + 2.0, z - 0.2]} anchors={anchors} />}>
+          <JarvisOrb position={[x, H + 2.0, z - 0.2]} anchors={anchors} />
         </Suspense>
       </Safe>
     </>
@@ -278,34 +413,83 @@ function Labels({ anchors, root }: { anchors: Anchors; root: React.RefObject<HTM
 
 // ---------- videowall: un panel por agente, pintado en canvas (sin fuentes externas) ----------
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const SANS = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+function rrect(x: CanvasRenderingContext2D, X: number, Y: number, w: number, h: number, r: number) {
+  x.beginPath();
+  if (typeof x.roundRect === "function") x.roundRect(X, Y, w, h, r); else x.rect(X, Y, w, h);
+}
+/** Wrap text into at most `max` lines that fit `width`; the last line ends in «…» if text was cut. */
+function wrap(x: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
+  const words = text.replace(/\s+/g, " ").trim().split(" ");
+  const out: string[] = [];
+  let line = "";
+  for (let i = 0; i < words.length; i++) {
+    const tryLine = line ? `${line} ${words[i]}` : words[i];
+    if (x.measureText(tryLine).width <= width || !line) { line = tryLine; continue; }
+    out.push(line); line = words[i];
+    if (out.length === max) { line = ""; break; }
+  }
+  if (line && out.length < max) out.push(line);
+  const cut = out.join(" ").length < words.join(" ").length;
+  if (cut && out.length) {
+    let last = out[out.length - 1];
+    while (last && x.measureText(`${last}…`).width > width) last = last.slice(0, -1);
+    out[out.length - 1] = `${last.replace(/[\s,;:·—-]+$/, "")}…`;
+  }
+  return out;
+}
 function drawWall(c: HTMLCanvasElement, agents: OfiAgent[]) {
   const x = c.getContext("2d")!;
-  const W = c.width, H = c.height, cols = Math.ceil(agents.length / 2), cw = W / cols, ch = H / 2;
-  x.fillStyle = "#04070b"; x.fillRect(0, 0, W, H);
+  const W = c.width, H = c.height, HEAD = 78, PAD = 14, GAP = 12;
   const order = [...agents.filter((a) => a.module !== "occ"), ...agents.filter((a) => a.module === "occ")];
+  const pending = agents.find((a) => a.module === "occ")?.pending ?? agents.reduce((n, a) => n + a.pending, 0);
+  const working = agents.filter((a) => a.status === "trabajando").length;
+  const level = pending > 0 ? { t: "ACTION NEEDED", bg: "#ffb000", fg: "#111" } : working > 0 ? { t: "ACTIVE", bg: "#4ea1ff", fg: "#061018" } : { t: "STEADY", bg: "#3ddc84", fg: "#04130a" };
+
+  x.fillStyle = "#03060a"; x.fillRect(0, 0, W, H);
+  // header band
+  x.fillStyle = "#0a1018"; x.fillRect(0, 0, W, HEAD);
+  x.fillStyle = "#1c2633"; x.fillRect(0, HEAD - 2, W, 2);
+  x.textBaseline = "middle";
+  x.fillStyle = "#f1d99c"; x.font = `700 30px ${MONO}`; x.fillText("MIAMI READY", PAD + 10, HEAD / 2);
+  const brandW = x.measureText("MIAMI READY").width;
+  x.fillStyle = "#8b97a6"; x.font = `500 26px ${MONO}`; x.fillText("·  CRISIS OPERATIONS  ·  MIAMI-DADE / MIA", PAD + 30 + brandW, HEAD / 2);
+  x.font = `700 26px ${MONO}`;
+  const lw = x.measureText(level.t).width + 64;
+  const stats = `${pending} ${pending === 1 ? "DECISION" : "DECISIONS"} WAITING   ${working} WORKING   ${agents.length} AGENTS`;
+  x.font = `500 24px ${MONO}`;
+  const sw = x.measureText(stats).width;
+  x.fillStyle = "#c4ccda"; x.fillText(stats, W - PAD - 10 - sw, HEAD / 2);
+  const lx = W - PAD - 34 - sw - lw;
+  rrect(x, lx, 16, lw, HEAD - 32, 10); x.fillStyle = level.bg; x.fill();
+  x.fillStyle = level.fg; x.beginPath(); x.arc(lx + 24, HEAD / 2, 7, 0, Math.PI * 2); x.fill();
+  x.font = `700 26px ${MONO}`; x.fillText(level.t, lx + 42, HEAD / 2 + 1);
+
+  // tiles: two rows
+  const cols = Math.ceil(order.length / 2);
+  const tw = (W - PAD * 2 - GAP * (cols - 1)) / cols;
+  const th = (H - HEAD - PAD * 2 - GAP) / 2;
   order.forEach((a, i) => {
     const color = a.module === "occ" ? JEFE_COLOR : SEATS.find((s) => s.module === a.module)?.color ?? "#9aa7b5";
-    const ox = (i % cols) * cw, oy = Math.floor(i / cols) * ch;
     const hot = a.status === "aprobacion", on = a.status === "trabajando";
-    x.save();
-    x.translate(ox, oy);
-    x.fillStyle = hot ? "#1f1705" : on ? "#0e1824" : "#090f17"; x.fillRect(6, 6, cw - 12, ch - 12);
-    x.fillStyle = color; x.fillRect(6, 6, cw - 12, 44);
-    x.fillStyle = "#000"; x.font = `bold 28px ${MONO}`; x.textBaseline = "middle"; x.fillText(a.label, 20, 29);
-    x.fillStyle = hot ? "#ffb000" : on ? color : "#2d3a48";
-    x.beginPath(); x.arc(44, 100, 16, 0, Math.PI * 2); x.fill();
-    x.fillStyle = hot ? "#ffb000" : on ? "#fff" : "#7f8c99"; x.font = `bold 30px ${MONO}`;
-    x.fillText(hot ? `NEEDS YOUR OK · ${a.pending}` : on ? "WORKING" : "WATCHING", 74, 102);
-    x.fillStyle = "#9fb0c2"; x.font = `22px system-ui, sans-serif`;
-    const text = a.events[0]?.text ?? a.watches;
-    const words = text.split(" ");
-    let line = "", ly = 150;
-    for (const w of words) {
-      if (x.measureText(`${line} ${w}`).width > cw - 44 && line) { x.fillText(line, 22, ly); line = w; ly += 28; if (ly > ch - 24) break; }
-      else line = line ? `${line} ${w}` : w;
-    }
-    if (ly <= ch - 24) x.fillText(line, 22, ly);
-    x.restore();
+    const X = PAD + (i % cols) * (tw + GAP), Y = HEAD + PAD + Math.floor(i / cols) * (th + GAP);
+    rrect(x, X, Y, tw, th, 12); x.fillStyle = hot ? "#1c1404" : on ? "#0c1724" : "#0a1119"; x.fill();
+    x.lineWidth = 2; x.strokeStyle = hot ? "#ffb000" : on ? color : "#1c2633"; x.stroke();
+    x.save(); rrect(x, X, Y, tw, th, 12); x.clip(); x.fillStyle = color; x.fillRect(X, Y, tw, 6); x.restore();
+    // name
+    x.fillStyle = color; x.font = `700 24px ${MONO}`; x.textBaseline = "alphabetic";
+    const name = wrap(x, a.label, tw - 32, 1)[0] ?? a.label;
+    x.fillText(name, X + 16, Y + 42);
+    // status
+    const st = hot ? `NEEDS YOUR OK · ${a.pending}` : on ? "WORKING" : "WATCHING";
+    const sc = hot ? "#ffb000" : on ? "#e6edf3" : "#6b7888";
+    x.fillStyle = hot ? "#ffb000" : on ? color : "#33404f";
+    x.beginPath(); x.arc(X + 24, Y + 72, 7, 0, Math.PI * 2); x.fill();
+    x.fillStyle = sc; x.font = `600 21px ${MONO}`; x.fillText(st, X + 40, Y + 79);
+    // latest event (or what it watches)
+    x.fillStyle = a.events[0] ? "#c4ccda" : "#7f8c99"; x.font = `400 20px ${SANS}`;
+    const lines = wrap(x, a.events[0]?.text ?? a.watches, tw - 32, Math.max(1, Math.floor((th - 104) / 25)));
+    lines.forEach((l, k) => x.fillText(l, X + 16, Y + 112 + k * 25));
   });
 }
 
@@ -354,9 +538,21 @@ function Carpet() {
   );
 }
 
-function Room() {
+/** Polished dark floor that mirrors the videowall, the screens and the alert lights (desktop only: it renders the room twice). */
+function Floor() {
+  return (
+    <mesh position={[0, 0.012, ROOM.z0 + ROOM.d / 2]} rotation-x={-Math.PI / 2}>
+      <planeGeometry args={[ROOM.w - 0.3, ROOM.d - 0.3]} />
+      <MeshReflectorMaterial resolution={512} blur={[240, 60]} mixBlur={0.8} mixStrength={7} mixContrast={1.15} depthScale={0.5}
+        minDepthThreshold={0.3} maxDepthThreshold={1.4} mirror={0.35} color="#161b22" roughness={0.6} metalness={0.55} />
+    </mesh>
+  );
+}
+
+function Room({ fx }: { fx: boolean }) {
   const { w, d, h, z0 } = ROOM;
   const zc = z0 + d / 2;
+  const approvalTex = useMemo(() => approvalLineTexture(), []);
   const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: "#bfe3ff", transparent: true, opacity: 0.08, roughness: 0.05, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide }), []);
   const posts: [number, number][] = [];
   for (let z = z0; z <= z0 + d + 0.01; z += 3.5) { posts.push([-w / 2, z]); posts.push([w / 2, z]); }
@@ -364,15 +560,17 @@ function Room() {
     <group>
       <mesh position={[0, -0.2, zc]}><boxGeometry args={[w + 1, 0.4, d + 1]} /><meshStandardMaterial color="#2a313b" /></mesh>
       <mesh position={[0, 0.005, zc]} rotation-x={-Math.PI / 2}><planeGeometry args={[w, d]} /><meshStandardMaterial color="#4a525d" roughness={0.9} /></mesh>
-      <Safe><Suspense fallback={null}><Carpet /></Suspense></Safe>
+      {fx ? <Floor /> : <Safe><Suspense fallback={null}><Carpet /></Suspense></Safe>}
       {/* muro del videowall */}
       <mesh position={[0, h / 2, z0 - 0.1]}><boxGeometry args={[w, h, 0.2]} /><meshStandardMaterial color="#1b222c" roughness={0.9} /></mesh>
       {/* laterales de vidrio con montantes */}
       {[-w / 2, w / 2].map((x) => <mesh key={x} position={[x, h / 2, zc]} material={glass}><boxGeometry args={[0.06, h, d]} /></mesh>)}
       {posts.map(([x, z], i) => <mesh key={i} position={[x, h / 2, z]}><boxGeometry args={[0.12, h, 0.12]} /><meshStandardMaterial color="#2a3340" /></mesh>)}
       {/* mesa de pie frente al Jefe: aquí esperan los agentes con algo por aprobar */}
-      <mesh position={[0, 0.02, 5.4]} rotation-x={-Math.PI / 2}><planeGeometry args={[23.6, 1.7]} /><meshBasicMaterial color="#ffb000" transparent opacity={0.1} toneMapped={false} /></mesh>
-      <mesh position={[0, 0.022, 4.5]} rotation-x={-Math.PI / 2}><planeGeometry args={[23.6, 0.07]} /><meshBasicMaterial color="#ffb000" transparent opacity={0.6} toneMapped={false} /></mesh>
+      <mesh position={[0, 0.02, 5.4]} rotation-x={-Math.PI / 2}><planeGeometry args={[23.6, 1.7]} /><meshBasicMaterial map={approvalTex} transparent depthWrite={false} toneMapped={false} /></mesh>
+      {[4.53, 6.27].map((z) => (
+        <mesh key={z} position={[0, 0.024, z]} rotation-x={-Math.PI / 2}><planeGeometry args={[23.6, 0.05]} /><meshBasicMaterial color="#ffb000" toneMapped={false} /></mesh>
+      ))}
       <Safe>
         <Suspense fallback={null}>
           {([[-13, z0 + 1, 1.9, "occ_plant_tall"], [13, z0 + 1, 1.9, "occ_plant_tall"], [-13, z0 + d - 1, 1.2, "occ_plant"], [13, z0 + d - 1, 1.2, "occ_plant"]] as [number, number, number, string][])
@@ -383,24 +581,75 @@ function Room() {
   );
 }
 
+// ---------- alert lighting: beacons on the videowall and an LED strip that turn amber while a decision waits ----------
+function AlertLights({ alert }: { alert: boolean }) {
+  const { w, h, z0 } = ROOM;
+  const strip = useMemo(() => new THREE.MeshBasicMaterial({ color: "#2b6cb0", toneMapped: false }), []);
+  const lamp = useMemo(() => new THREE.MeshBasicMaterial({ color: "#3a4452", toneMapped: false }), []);
+  const wash = useRef<THREE.PointLight>(null);
+  const beams = useRef<THREE.Group[]>([]);
+  const amber = useMemo(() => new THREE.Color("#ffb000"), []);
+  const calm = useMemo(() => new THREE.Color("#2b6cb0"), []);
+  useFrame((st, dt) => {
+    const t = st.clock.elapsedTime;
+    const pulse = alert ? 0.55 + 0.45 * Math.max(0, Math.sin(t * 3.2)) : 0.35;
+    strip.color.copy(alert ? amber : calm).multiplyScalar(pulse);
+    lamp.color.copy(alert ? amber : calm).multiplyScalar(alert ? 0.6 + 0.4 * Math.sin(t * 6.4) : 0.25);
+    if (wash.current) wash.current.intensity = alert ? 10 + 8 * Math.max(0, Math.sin(t * 3.2)) : 0;
+    beams.current.forEach((b, i) => { if (b) { b.visible = alert; b.rotation.y += dt * (i ? -3 : 3); } });
+  });
+  return (
+    <group>
+      {/* LED strip along the base and top of the videowall wall */}
+      {[0.06, h - 0.08].map((y) => (
+        <mesh key={y} position={[0, y, z0 + 0.02]} material={strip}><boxGeometry args={[w - 0.4, 0.06, 0.04]} /></mesh>
+      ))}
+      {/* two beacons at the wall corners; their beams only turn while a decision waits */}
+      {[-w / 2 + 1.2, w / 2 - 1.2].map((x, i) => (
+        <group key={x} position={[x, h - 0.45, z0 + 0.3]}>
+          <mesh position={[0, -0.12, 0]}><cylinderGeometry args={[0.16, 0.2, 0.08, 20]} /><meshStandardMaterial color="#1b222c" /></mesh>
+          <mesh material={lamp}><cylinderGeometry args={[0.13, 0.13, 0.22, 20]} /></mesh>
+          <group ref={(g) => { if (g) beams.current[i] = g; }} visible={false}>
+            <mesh position={[0.9, 0, 0]} rotation-z={Math.PI / 2}>
+              <coneGeometry args={[0.35, 1.8, 20, 1, true]} />
+              <meshBasicMaterial color="#ffc94d" transparent opacity={0.09} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} blending={THREE.AdditiveBlending} />
+            </mesh>
+          </group>
+        </group>
+      ))}
+      <pointLight ref={wash} position={[0, h - 0.6, z0 + 2]} color="#ffb000" intensity={0} distance={18} decay={1.6} />
+    </group>
+  );
+}
+
 // ---------- cámara: vistas fijas y enfoque al agente elegido; después el usuario orbita libre ----------
 type Ctl = { target: THREE.Vector3; update: () => void };
 const VIEWS: Record<View, { pos: [number, number, number]; target: [number, number, number] }> = {
-  sala: { pos: [0, 19.6, 27.8], target: [0, 0.8, 1.4] }, // con trece puestos (de -11 a 13 m) entran los de las puntas
-  muro: { pos: [0, 4.6, 7.5], target: [0, 2.6, ROOM.z0] },
+  sala: { pos: [0, 15.2, 22.6], target: [0, 0.4, 1.6] }, // thirteen stations (-11 to 13 m); CameraRig fits the width to the canvas
+  muro: { pos: [0, 3.4, 6.4], target: [0, 2.5, ROOM.z0] },
   jefe: { pos: [0, 5.8, -3.2], target: [0, 1.3, 8] },
 };
+/** Half the room width (stations from -11 to 13 m, tags and walls around them) that the full-room view must keep on screen. */
+const FIT_HALF_W: Partial<Record<View, number>> = { sala: 15.5, muro: 8.7 }; // sala: stations reach x = 13 m (VOZ) // muro: the 16 m videowall plus its frame
 function CameraRig({ view, focus, nonce, narrow }: { view: View; focus: [number, number] | null; nonce: number; narrow: boolean }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const ctl = useRef<Ctl>(null);
   const goal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   useEffect(() => {
     const v = VIEWS[view];
-    const k = narrow && !focus ? 1.6 : 1; // pantalla angosta: más lejos para que quepan los doce puestos
+    let k = narrow && !focus ? 1.6 : 1; // pantalla angosta: más lejos para que quepan los doce puestos
+    const fit = FIT_HALF_W[view];
+    if (fit && !focus) {
+      // full room: fit the room's width to the canvas, whatever its shape (wide desktop, small window, phone)
+      const aspect = size.width / Math.max(1, size.height);
+      const tanH = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)) * aspect;
+      const base = Math.hypot(v.pos[0] - v.target[0], v.pos[1] - v.target[1], v.pos[2] - v.target[2]);
+      k = THREE.MathUtils.clamp(fit / tanH / base, 0.6, 2.4);
+    }
     goal.current = focus
       ? { pos: new THREE.Vector3(focus[0] + (narrow ? 0 : 0.6), 3.6, focus[1] + 6.4), target: new THREE.Vector3(focus[0] - (narrow ? 0 : 1.5), narrow ? 0.2 : 1.1, focus[1] - 0.4) }
       : { pos: new THREE.Vector3(v.pos[0] * k, v.pos[1] * k, v.target[2] + (v.pos[2] - v.target[2]) * k), target: new THREE.Vector3(...v.target) };
-  }, [view, focus?.[0], focus?.[1], nonce, narrow]); // eslint-disable-line react-hooks/exhaustive-deps -- por coordenadas: el sondeo no debe mover la cámara
+  }, [view, focus?.[0], focus?.[1], nonce, narrow, size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps -- por coordenadas: el sondeo no debe mover la cámara
   useFrame((_, dt) => {
     const c = ctl.current, gl = goal.current;
     if (!c || !gl) return;
@@ -423,8 +672,26 @@ function CameraRig({ view, focus, nonce, narrow }: { view: View; focus: [number,
     onStart={() => { goal.current = null; }} onChange={() => { if (!goal.current) clamp(); }} />;
 }
 
-export function OficinaScene({ agents, selected, onPick, view, nonce, narrow, anchors, labelRoot }: {
-  agents: OfiAgent[]; selected: string | null; onPick: (m: string) => void; view: View; nonce: number; narrow: boolean;
+/** Desktop polish: studio reflections (built in the scene, nothing downloaded) and a soft bloom on screens, LEDs and beacons. */
+function Studio() {
+  return (
+    <>
+      <Environment resolution={256} frames={1} environmentIntensity={0.55}>
+        <Lightformer form="rect" intensity={2.2} color="#cfe0ff" position={[0, 4.2, -8]} scale={[16, 4, 1]} />
+        <Lightformer form="rect" intensity={1.4} color="#ffe9c8" position={[0, 6, 2]} rotation-x={Math.PI / 2} scale={[24, 3, 1]} />
+        <Lightformer form="rect" intensity={0.8} color="#9fb6d8" position={[-14, 2.5, 2]} rotation-y={Math.PI / 2} scale={[18, 3, 1]} />
+        <Lightformer form="rect" intensity={0.8} color="#9fb6d8" position={[14, 2.5, 2]} rotation-y={-Math.PI / 2} scale={[18, 3, 1]} />
+      </Environment>
+      <EffectComposer multisampling={0}>
+        <SMAA />
+        <Bloom mipmapBlur luminanceThreshold={0.62} luminanceSmoothing={0.18} intensity={0.75} radius={0.7} />
+      </EffectComposer>
+    </>
+  );
+}
+
+export function OficinaScene({ alert = false, agents, selected, onPick, view, nonce, narrow, anchors, labelRoot }: {
+  alert?: boolean; agents: OfiAgent[]; selected: string | null; onPick: (m: string) => void; view: View; nonce: number; narrow: boolean;
   anchors: Anchors; labelRoot: React.RefObject<HTMLDivElement | null>;
 }) {
   const by = useMemo(() => Object.fromEntries(agents.map((a) => [a.module, a])), [agents]);
@@ -439,18 +706,22 @@ export function OficinaScene({ agents, selected, onPick, view, nonce, narrow, an
     <>
       <color attach="background" args={["#0a0e14"]} />
       <fog attach="fog" args={["#0a0e14", 38, 80]} />
-      <ambientLight intensity={0.75} />
-      <hemisphereLight args={["#dbe7ff", "#1b222c", 0.6]} />
-      <directionalLight position={[8, 16, 10]} intensity={1.1} />
+      <ambientLight intensity={0.9} />
+      <hemisphereLight args={["#dbe7ff", "#2a3340", 0.8]} />
+      <directionalLight position={[8, 16, 10]} intensity={1.3} />
       {[-9, -3, 3, 9].map((x) => <pointLight key={x} position={[x, 3.8, 1]} intensity={22} distance={16} decay={1.5} color="#ffe9c8" />)}
       <CameraRig view={view} focus={focus} nonce={nonce} narrow={narrow} />
-      <Room />
+      <Room fx={!narrow} />
       <VideoWall agents={agents} />
+      <AlertLights alert={alert} />
+      {/* soft contact shadows ground the desks and people on the floor */}
+      <ContactShadows position={[0, 0.03, ROOM.z0 + ROOM.d / 2]} scale={[ROOM.w, ROOM.d]} resolution={1024} far={2.2} blur={2.4} opacity={0.55} color="#000000" />
       {SEATS.map((s) => by[s.module] && (
         <Station key={s.module} seat={s} agent={by[s.module]} selected={selected === s.module} onPick={() => onPick(s.module)} anchors={anchors} />
       ))}
       {by.occ && <Jefe onPick={() => onPick("occ")} anchors={anchors} />}
       <Labels anchors={anchors} root={labelRoot} />
+      {!narrow && <Studio />}
     </>
   );
 }
@@ -458,5 +729,6 @@ export function OficinaScene({ agents, selected, onPick, view, nonce, narrow, an
 export function preloadOficina() {
   ["man", "man_suit", "woman", "woman_a", "woman_casual"].forEach((h) => useGLTF.preload(`${ASSET}humans/${h}.glb`));
   useGLTF.preload(`${ASSET}models/occ_console.glb`, DRACO);
+  useGLTF.preload(`${ASSET}models/jarvis_orb.glb`, DRACO);
   ["occ_chair", "occ_plant", "occ_plant_tall"].forEach((f) => useGLTF.preload(`${ASSET}furniture/${f}.glb`, DRACO));
 }

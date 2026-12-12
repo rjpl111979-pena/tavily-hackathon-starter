@@ -52,11 +52,11 @@ export const agentWorld = (module: AgentModule, out = new THREE.Vector3()) => {
   return occToWorld(x, OCC_FLOOR + 1.6, z, out);
 };
 
-export class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class Safe extends Component<{ children: ReactNode; fallback?: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch(e: unknown) { console.warn("escena: modelo no cargó", e); }
-  render() { return this.state.failed ? null : this.props.children; }
+  render() { return this.state.failed ? (this.props.fallback ?? null) : this.props.children; }
 }
 
 const TINT: Record<string, Record<string, string>> = {

@@ -17,10 +17,30 @@ function ago(ts?: string | null) {
   if (!ts) return "";
   const s = (Date.now() - new Date(ts).getTime()) / 1000;
   if (!Number.isFinite(s)) return String(ts).slice(0, 5);
-  if (s < 60) return "ahora";
-  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
-  return `hace ${Math.round(s / 86400)} d`;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+/** Room level, from what the agents are doing right now (no guessing about the outside world). */
+type Level = "steady" | "active" | "action";
+const LEVEL: Record<Level, { label: string; hint: string }> = {
+  steady: { label: "Steady", hint: "All agents watching. Nothing new." },
+  active: { label: "Active", hint: "Agents are working on new events." },
+  action: { label: "Action needed", hint: "Proposals are waiting for a person to decide." },
+};
+
+function useMiamiClock() {
+  const [now, setNow] = useState<string>("");
+  useEffect(() => {
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const tick = () => setNow(f.format(new Date()));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }
 
 /** Recorte por palabra con «…» para los globos (nunca a media palabra). */
@@ -36,9 +56,10 @@ function short(t: string | null | undefined, max = 90): string | null {
 function Pending({ item, busy, onConfirm }: { item: InboxItem; busy: boolean; onConfirm: (i: InboxItem) => void }) {
   return (
     <li className="ofi-pend" style={{ ["--c" as string]: colorOf(item.module) }} data-testid="ofi-pend">
-      <div className="ofi-pend-top"><span className="ofi-mod">{item.label}</span>{item.by && <small>proposed by: {item.by}</small>}</div>
+      <div className="ofi-pend-top"><span className="ofi-mod">{item.label}</span>{item.at && <small>{ago(item.at)}</small>}</div>
       <b>{item.title}</b>
       {item.detail && <p>{item.detail}</p>}
+      {item.by && <small className="ofi-by">Proposed by {item.by}</small>}
       <div className="ofi-pend-act">
         <button type="button" className="ofi-yes" disabled={busy} onClick={() => onConfirm(item)}>
           {busy ? "Approving…" : item.action === "approve" ? "Approve" : "Confirm"}
@@ -87,6 +108,9 @@ export default function OficinaClient() {
       setWebgl(!!(c.getContext("webgl2") || c.getContext("webgl")));
     } catch { setWebgl(false); }
     preloadOficina();
+    // deep link: /sim/oficina/?view=muro opens straight on the videowall (handy for demos)
+    const v = new URLSearchParams(window.location.search).get("view");
+    if (v && v in VIEW_LABEL) setView(v as View);
     const mq = window.matchMedia("(max-width: 760px)");
     const on = () => setNarrow(mq.matches);
     on();
@@ -104,10 +128,10 @@ export default function OficinaClient() {
         body: JSON.stringify({ module: item.module, id: item.id, option_id: item.option_id }),
       });
       const b = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(typeof b.detail === "string" ? b.detail : `No se pudo confirmar (${r.status})`);
+      if (!r.ok) throw new Error(typeof b.detail === "string" ? b.detail : `Could not confirm (${r.status})`);
       setNote({ ok: true, text: `Done: ${item.title}. ${item.label} logged it.` });
     } catch (e) {
-      setNote({ ok: false, text: e instanceof Error ? e.message : "No se pudo confirmar" });
+      setNote({ ok: false, text: e instanceof Error ? e.message : "Could not confirm" });
     } finally {
       setBusy(null);
       load();
@@ -121,20 +145,23 @@ export default function OficinaClient() {
   const pick = useCallback((m: string) => { setSelected((cur) => (cur === m ? null : m)); setNonce((n) => n + 1); }, []);
   const go = (v: View) => { setSelected(null); setView(v); setNonce((n) => n + 1); };
   const pending = state?.counts.pending ?? 0;
+  const working = state?.counts.working ?? 0;
+  const level: Level = pending > 0 ? "action" : working > 0 ? "active" : "steady";
+  const clock = useMiamiClock();
 
   return (
     <div className="ofi">
-      <div className="ofi-stage">
+      <div className={`ofi-stage lv-${level}`}>
         {!webgl && <div className="ofi-msg">This browser has no WebGL, so the 3D room cannot be drawn. Agents and the inbox are still in the panel.</div>}
         {webgl && agents.length > 0 && (
           <Canvas dpr={[1, 1.75]} camera={{ fov: 45, near: 0.3, far: 200, position: [0, 22, 30] }} onPointerMissed={() => setSelected(null)}>
-            <OficinaScene agents={agents} selected={selected} onPick={pick} view={view} nonce={nonce} narrow={narrow} anchors={anchors} labelRoot={labelRoot} />
+            <OficinaScene alert={level === "action"} agents={agents} selected={selected} onPick={pick} view={view} nonce={nonce} narrow={narrow} anchors={anchors} labelRoot={labelRoot} />
           </Canvas>
         )}
-        {webgl && !agents.length && <div className="ofi-msg">{error ?? "Abriendo la sala…"}</div>}
+        {webgl && !agents.length && <div className="ofi-msg">{error ?? "Opening the room…"}</div>}
         {/* etiquetas de los agentes: DOM normal, colocadas cada cuadro por <Labels> de la escena */}
         {webgl && (
-          <div className="ofi-labels" ref={labelRoot}>
+          <div className={`ofi-labels v-${selected ? "focus" : view}`} ref={labelRoot}>
             {agents.map((a) => {
               const bubble = a.module === "occ"
                 ? (a.pending ? `${a.pending} ${a.pending === 1 ? "decision awaits" : "decisions await"} your OK` : null)
@@ -153,40 +180,45 @@ export default function OficinaClient() {
           </div>
         )}
 
-        <div className="ofi-head" data-testid="ofi-head">
+        <div className={`ofi-head lv-${level}`} data-testid="ofi-head" title={LEVEL[level].hint}>
+          <span className="ofi-level"><i />{LEVEL[level].label}</span>
           <b>Crisis office</b>
           <span className="ofi-live"><i />Live</span>
-          <span>{fmtInt(agents.length || 13)} agents</span>
-          <span className={pending ? "hot" : ""}>{pending ? `${pending} awaiting your OK` : "nada por aprobar"}</span>
+          {clock && <span className="ofi-clock">{clock} <small>MIAMI</small></span>}
+          <span className="ofi-stats">
+            <span><b>{fmtInt(agents.length || 13)}</b> agents</span>
+            <span className={working ? "on" : ""}><b>{fmtInt(working)}</b> working</span>
+            <span className={pending ? "hot" : ""}><b>{fmtInt(pending)}</b> {pending === 1 ? "decision" : "decisions"} waiting</span>
+          </span>
         </div>
 
-        <div className="ofi-views" role="group" aria-label="Vistas de la sala">
+        <div className="ofi-views" role="group" aria-label="Room views">
           {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
             <button key={v} type="button" className={!selected && view === v ? "on" : ""} onClick={() => go(v)}>{VIEW_LABEL[v]}</button>
           ))}
         </div>
 
         {sel && (
-          <aside className="ofi-card" style={{ ["--c" as string]: colorOf(sel.module) }} aria-label={`Ficha de ${sel.label}`} data-testid="ofi-card">
-            <button type="button" className="x" onClick={() => setSelected(null)} aria-label="Cerrar ficha">×</button>
+          <aside className="ofi-card" style={{ ["--c" as string]: colorOf(sel.module) }} aria-label={`${sel.label} details`} data-testid="ofi-card">
+            <button type="button" className="x" onClick={() => setSelected(null)} aria-label="Close details">×</button>
             <div className="ofi-card-h"><span className="ofi-ico"><Icon name={sel.module} /></span><span className="ofi-mod">{sel.label}</span><span className={`ofi-st is-${sel.status}`}>{STATUS_LABEL[sel.status]}</span></div>
             <p className="role">{sel.role}.</p>
             <dl>
-              <dt>Vigila</dt><dd>{sel.watches}</dd>
-              <dt>Último</dt><dd>{sel.events[0] ? `${sel.events[0].text} · ${ago(sel.events[0].ts)}` : sel.loaded ? "Nothing new yet" : "No activity this session"}</dd>
+              <dt>Watches</dt><dd>{sel.watches}</dd>
+              <dt>Latest</dt><dd>{sel.events[0] ? `${sel.events[0].text} · ${ago(sel.events[0].ts)}` : sel.loaded ? "Nothing new yet" : "No activity this session"}</dd>
             </dl>
             {sel.live_label && (
               <div className="ofi-live-list" data-testid="ofi-live">
-                <h3>{sel.live_label} · {plural(sel.live_count ?? 0, "aviso", "avisos")}</h3>
+                <h3>{sel.live_label} · {plural(sel.live_count ?? 0, "notice", "notices")}</h3>
                 {sel.live?.length ? (
-                  <ul>{sel.live.map((x) => <li key={x.id}><b>{x.title}</b>{x.at && <small>publicado {ago(x.at)}</small>}</li>)}</ul>
-                ) : <p>Nada publicado por ahora.</p>}
+                  <ul>{sel.live.map((x) => <li key={x.id}><b>{x.title}</b>{x.at && <small>published {ago(x.at)}</small>}</li>)}</ul>
+                ) : <p>Nothing published yet.</p>}
               </div>
             )}
             {selInbox.length > 0 && <ul className="ofi-list">{selInbox.map((i) => <Pending key={`${i.module}:${i.id}`} item={i} busy={busy === `${i.module}:${i.id}`} onConfirm={confirm} />)}</ul>}
             {sel.module === "voz"
               ? <a className="ofi-open" href={sel.href}>Open the voice desk →</a>
-              : <Link className="ofi-open" href={sel.href}>Abrir {sel.module === "occ" ? "la voz de Jarvis" : "su panel"} →</Link>}
+              : <Link className="ofi-open" href={sel.href}>Open {sel.module === "occ" ? "Jarvis voice" : "its panel"} →</Link>}
           </aside>
         )}
       </div>
@@ -225,6 +257,7 @@ export default function OficinaClient() {
           </ul>
         ) : <p className="ofi-empty">No events between modules yet.</p>}
         <p className="ofi-foot"><span className="synthetic">Live + simulated</span> Agents propose; a person confirms. Nothing goes out without that OK.</p>
+        <p className="ofi-credit">Jarvis core: <a href="https://sketchfab.com/3d-models/morphagespace-a52fb0b6ba574988a3a223346138625e" target="_blank" rel="noreferrer">“MorphageSpace”</a> by tamminen, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> (simplified).</p>
       </section>
     </div>
   );

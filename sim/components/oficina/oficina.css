@@ -2,14 +2,35 @@
 .ofi { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
 .ofi-stage { position: relative; height: calc(100vh - 64px); height: calc(100dvh - 64px); min-height: 480px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #0a0e14; }
 .ofi-stage canvas { display: block; touch-action: none; }
+/* soft vignette over the room: frames the scene and keeps the floating UI readable (no pointer events) */
+.ofi-stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 75% 70% at 50% 52%, transparent 55%, rgba(5, 8, 12, .55) 100%),
+              linear-gradient(to bottom, rgba(5, 8, 12, .55), transparent 16%, transparent 84%, rgba(5, 8, 12, .6)); }
+.ofi-labels, .ofi-head, .ofi-views, .ofi-card, .ofi-msg { z-index: 1; }
 .ofi-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); font-size: 14px; }
 .ofi-msg.static { position: static; min-height: 60vh; border: 1px solid var(--line); border-radius: 14px; }
 
 /* cabecera flotante */
 .ofi-head { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: calc(100% - 24px);
   background: rgba(9, 13, 20, .78); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; font-size: 13px; color: var(--muted); }
-.ofi-head b { color: var(--text); font-weight: 600; }
-.ofi-head .hot { color: #111; background: var(--amber); border-radius: 999px; padding: 1px 10px; font-weight: 600; }
+.ofi-head > b { color: var(--text); font-weight: 600; }
+.ofi-head { padding: 6px 16px 6px 6px; border-radius: 14px; }
+/* level chip: the first thing to read in the room */
+.ofi-level { display: inline-flex; align-items: center; gap: 8px; font: 700 11px var(--mono); letter-spacing: 1.6px; text-transform: uppercase;
+  padding: 7px 12px; border-radius: 10px; color: var(--ok); background: rgba(61, 220, 132, .12); border: 1px solid rgba(61, 220, 132, .35); }
+.ofi-level i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.lv-active .ofi-level { color: #7cc4ff; background: rgba(78, 161, 255, .12); border-color: rgba(78, 161, 255, .4); }
+.lv-action .ofi-level { color: #111; background: var(--amber); border-color: var(--amber); }
+.lv-action .ofi-level i { animation: ofi-pulse 1s ease-in-out infinite; }
+.ofi-clock { font: 600 13px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.ofi-clock small { font-size: 10px; letter-spacing: 1.2px; color: var(--muted); }
+.ofi-stats { display: inline-flex; gap: 14px; padding-left: 12px; border-left: 1px solid var(--line); }
+.ofi-stats b { color: var(--text); font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
+.ofi-stats .on b { color: #7cc4ff; }
+.ofi-stats .hot, .ofi-stats .hot b { color: var(--amber); }
+/* the stage frame follows the room level (border only, no glow) */
+.ofi-stage { transition: border-color .4s var(--ease); }
+.ofi-stage.lv-action { border-color: rgba(255, 176, 0, .55); }
 .ofi-live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font: 600 11px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; }
 .ofi-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: ofi-pulse 1.6s ease-in-out infinite; }
 @keyframes ofi-pulse { 50% { opacity: .35; } }
@@ -36,6 +57,8 @@
 .ofi-tag.sel .ofi-pill { background: #f5f0e1; color: #111; }
 .ofi-pill em { font-style: normal; background: #ffb000; color: #111; border-radius: 999px; padding: 2px 6px; font-size: 10px; }
 .ofi-tag:focus-visible { outline: 0; }
+/* videowall view: only agents with something going on keep their tag, so the wall stays readable */
+.ofi-labels.v-muro .ofi-tag.is-vigilando { display: none; }
 .ofi-tag:focus-visible .ofi-pill { outline: 2px solid var(--amber); outline-offset: 2px; }
 @keyframes ofi-ring { from { box-shadow: 0 0 0 0 rgba(255, 176, 0, .7); } to { box-shadow: 0 0 14px 3px rgba(255, 176, 0, .7); } }
 .ofi-bubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 190px; white-space: normal; text-align: left;
@@ -80,7 +103,8 @@
 .ofi-pend { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--inset); }
 .ofi-pend-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 4px; }
 .ofi-pend-top small { color: var(--muted); font-size: 11px; }
-.ofi-pend b { display: block; font-weight: 600; line-height: 1.35; }
+.ofi-pend b { display: block; font-weight: 600; line-height: 1.35; font-size: 14px; }
+.ofi-by { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
 .ofi-pend p { margin: 4px 0 0; color: var(--txt-2, #c4ccda); line-height: 1.4; overflow-wrap: anywhere; }
 .ofi-pend-act { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .ofi-pend-act a { color: var(--muted); font-size: 12px; }
@@ -100,6 +124,8 @@
 .ofi-events .when { font: 400 10px var(--mono); color: var(--muted); }
 .ofi-foot { margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .ofi-foot .synthetic { margin-right: 6px; }
+.ofi-credit { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.ofi-credit a { color: var(--txt-2); }
 
 @media (max-width: 1100px) {
   .ofi { grid-template-columns: minmax(0, 1fr); }
@@ -108,20 +134,24 @@
 }
 @media (max-width: 760px) {
   .ofi-stage { height: 58vh; min-height: 380px; border-radius: 10px; }
-  .ofi-head { top: 8px; left: 8px; gap: 8px; padding: 6px 12px; font-size: 12px; border-radius: 14px; max-width: calc(100% - 16px); }
+  .ofi-head { top: 8px; left: 8px; gap: 8px; padding: 6px 12px 6px 6px; font-size: 12px; border-radius: 14px; max-width: calc(100% - 16px); }
+  .ofi-head > b, .ofi-live { display: none; }
+  .ofi-stats { gap: 10px; padding-left: 8px; }
   .ofi-views { bottom: 8px; }
   .ofi-views button { padding: 9px 10px; font-size: 12px; }
   .ofi-card { left: 8px; right: 8px; width: auto; bottom: 60px; max-height: calc(100% - 120px); }
   .ofi-pill { font-size: 9px; padding: 4px 7px 4px 6px; letter-spacing: .3px; }
   .ofi-bubble { display: none; }
-  /* en celular la sala es pequeña: los que solo vigilan quedan como un punto; el nombre está en la lista de abajo */
-  .ofi-tag.is-vigilando:not(.sel) .ofi-pill { padding: 4px; }
-  .ofi-tag.is-vigilando:not(.sel) b { display: none; }
-  .ofi-tag.is-vigilando:not(.sel) .ofi-pill i { background: var(--c); }
   .ofi-views button { min-height: 40px; }
   .ofi-card .x { width: 40px; height: 40px; }
   .ofi-agents button { min-height: 44px; }
 }
+/* only on real phones is the room too small for names: agents that are just watching become a dot (names are in the list below) */
+@media (max-width: 520px) {
+  .ofi-tag.is-vigilando:not(.sel) .ofi-pill { padding: 4px; }
+  .ofi-tag.is-vigilando:not(.sel) b { display: none; }
+  .ofi-tag.is-vigilando:not(.sel) .ofi-pill i { background: var(--c); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .ofi-live i, .ofi-tag.is-aprobacion .ofi-pill { animation: none; }
+  .ofi-live i, .ofi-tag.is-aprobacion .ofi-pill, .lv-action .ofi-level i { animation: none; }
 }
