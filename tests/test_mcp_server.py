@@ -28,10 +28,11 @@ class McpServerTests(unittest.TestCase):
                     [p.name for p in (await c.list_prompts()).prompts])
         tools, resources, prompts = asyncio.run(_run(go))
         for name in ("airport_status", "weather_alerts", "mia_weather", "mia_flights", "situation",
-                     "search_official", "read_page", "ask_miami_ready"):
+                     "changes_since", "crisis_office", "crisis_events", "mia_scene", "storm_simulation",
+                     "approve_proposal", "search_official", "read_page", "ask_miami_ready"):
             self.assertIn(name, tools)
-        self.assertEqual(resources, ["miami://sources"])
-        self.assertEqual(prompts, ["miami_briefing"])
+        self.assertEqual(sorted(resources), ["miami://services", "miami://sources"])
+        self.assertEqual(sorted(prompts), ["crisis_review", "miami_briefing"])
 
     def test_airport_status_uses_faa_parser(self):
         with mock.patch.object(live, "_get", return_value=GROUND_STOP_XML):
@@ -46,6 +47,43 @@ class McpServerTests(unittest.TestCase):
             r = asyncio.run(_run(lambda c: c.call_tool("search_official", {"query": "x", "topic": "storms"})))
         self.assertTrue(r.is_error)
         self.assertIn("TAVILY_API_KEY", r.content[0].text)
+
+
+    def test_storm_goes_through_the_running_server(self):
+        calls = []
+
+        def fake(path, body=None, timeout=30):
+            calls.append((path, body))
+            return {"ok": True, "on": bool(body and body.get("on"))}
+
+        with mock.patch.object(mcp_server, "_api_sync", side_effect=fake):
+            r = asyncio.run(_run(lambda c: c.call_tool("storm_simulation", {"action": "start"})))
+        self.assertFalse(r.is_error)
+        self.assertEqual(calls, [("/api/storm", {"on": True})])
+
+    def test_changes_since_reports_last_id(self):
+        state = {"interval": 60, "events": [{"id": 7, "text": "a"}, {"id": 9, "text": "b"}]}
+        with mock.patch.object(mcp_server, "_api_sync", return_value=state):
+            r = asyncio.run(_run(lambda c: c.call_tool("changes_since", {"since": 5})))
+        data = json.loads(r.content[0].text)
+        self.assertEqual((data["last_id"], data["count"]), (9, 2))
+
+    def test_approve_is_off_unless_allowed(self):
+        with mock.patch.dict("os.environ", {"MIAMI_READY_MCP_ALLOW_APPROVE": ""}), \
+                mock.patch.object(mcp_server, "_api_sync") as api:
+            r = asyncio.run(_run(lambda c: c.call_tool("approve_proposal", {"module": "web", "id": "x"})))
+        self.assertTrue(r.is_error)
+        api.assert_not_called()
+
+    def test_situation_falls_back_to_direct_feeds(self):
+        down = mcp_server.ToolError("not reachable")
+        snap = {"t": 1, "errors": {}, "flights": {"departures": {"summary": {"delayed": 1}, "flights": [1, 2]}}}
+        with mock.patch.object(mcp_server, "_api_sync", side_effect=down), \
+                mock.patch.object(mcp_server.monitor, "snapshot", return_value=snap):
+            r = asyncio.run(_run(lambda c: c.call_tool("situation", {})))
+        data = json.loads(r.content[0].text)
+        self.assertEqual(data["via"], "direct")
+        self.assertNotIn("flights", data["flights"]["departures"])
 
 
 if __name__ == "__main__":

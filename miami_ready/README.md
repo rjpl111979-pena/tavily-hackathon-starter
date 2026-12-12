@@ -59,8 +59,16 @@ Jarvis calls these endpoints through its `miami_ready` client tool (actions `aer
 | `search_official` | Tavily search restricted to official domains by topic | `TAVILY_API_KEY` |
 | `read_page` | Tavily extract of up to 5 URLs | `TAVILY_API_KEY` |
 | `ask_miami_ready` | The full agent: finished, cited answer (EN/ES/HT); `voice` for spoken style | both keys |
+| `changes_since` | Monitor change events after a given id (poll it to follow what changes) | server |
+| `crisis_office` | The 12 office agents, what each is doing, and the inbox of proposals | server |
+| `crisis_events` | Latest events on the crisis office bus | server |
+| `mia_scene` | Data behind the 3D replica: flights, gates, runway in use, storm (map optional) | server |
+| `storm_simulation` | Status, start or stop the SIMULATED storm (changes what everyone sees) | server |
+| `approve_proposal` | Approve an inbox proposal; off unless `MIAMI_READY_MCP_ALLOW_APPROVE=1` | server |
 
-Also a resource `miami://sources` (topics → domains) and a prompt `miami_briefing`.
+"server" means the tool reads the running Miami Ready server (`MIAMI_READY_URL`, default `http://127.0.0.1:8787`), so agents see the same state as the dashboard, the 3D scene and the crisis office. `situation` prefers the server and falls back to the feeds if it is down. Approvals stay with a person unless the owner turns them on.
+
+Resources: `miami://sources` (topics → domains), `miami://services` (what is configured, feed and view URLs). Prompts: `miami_briefing`, `crisis_review`.
 
 **Local agents (stdio).** Claude Code picks it up from the repo's `.mcp.json`. For another client:
 
@@ -83,6 +91,8 @@ Or: `claude mcp add miami-ready -- uv --directory /path/to/tavily-hackathon-star
 uv run python -m miami_ready.mcp_server --http                     # http://127.0.0.1:8788/mcp
 uv run python -m miami_ready.mcp_server --http --host 0.0.0.0      # needs MIAMI_READY_MCP_TOKEN in .env
 ```
+
+With Docker (`deploy/docker-compose.yml`) the `miami-ready-mcp` service runs next to the server and nginx serves it at `https://miamiready.intrebu.com/mcp`.
 
 Clients send `Authorization: Bearer <MIAMI_READY_MCP_TOKEN>`:
 
